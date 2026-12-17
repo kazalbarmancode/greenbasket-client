@@ -1,9 +1,13 @@
 "use client"
 
 import Link from "next/link"
-import { useState } from "react"
-import { Menu, X, ShoppingCart, Search } from "lucide-react"
 import Image from "next/image"
+import { useState } from "react"
+import { useRouter } from "next/navigation"
+import { Menu, X, ShoppingCart, Search } from "lucide-react"
+
+import { authClient } from "@/lib/auth-client"
+import UserAvatar from "./shared/UserAvatar"
 
 const navLinks = [
   { name: "Home", href: "/" },
@@ -16,13 +20,44 @@ const navLinks = [
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false)
 
-  // পরে Backend/Cart Context থেকে dynamic count আনবে
+  const router = useRouter()
+
+  // Better Auth session
+  const { data: session, isPending } = authClient.useSession()
+
+  const user = session?.user
+
+  const userName = user?.name || "User"
+  const userEmail = user?.email || ""
+  const userImage = user?.image || ""
+
+  // Temporary cart count
   const cartCount = 0
+
+  // Logout
+  const handleLogout = async () => {
+    try {
+      await authClient.signOut()
+
+      setIsOpen(false)
+
+      router.push("/")
+      router.refresh()
+    } catch (error) {
+      console.error("Logout failed:", error)
+    }
+  }
+
+  // Close mobile menu
+  const closeMobileMenu = () => {
+    setIsOpen(false)
+  }
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-green-100 bg-white">
       <nav className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3 lg:px-8">
-        <Link href="/" className="flex items-center">
+        {/* Logo */}
+        <Link href="/" className="flex items-center" onClick={closeMobileMenu}>
           <Image
             src="/images/logo.png"
             alt="GreenBasket Logo"
@@ -32,6 +67,7 @@ export default function Navbar() {
           />
         </Link>
 
+        {/* Desktop Navigation */}
         <div className="hidden items-center gap-7 md:flex">
           {navLinks.map((link) => (
             <Link
@@ -44,79 +80,148 @@ export default function Navbar() {
           ))}
         </div>
 
+        {/* Desktop Actions */}
         <div className="hidden items-center gap-4 md:flex">
+          {/* Search */}
           <button
+            type="button"
             aria-label="Search"
             className="rounded-full p-2 text-gray-700 transition hover:bg-green-50 hover:text-green-700"
           >
             <Search size={21} />
           </button>
 
+          {/* Shopping Cart */}
           <Link
             href="/cart"
-            className="relative rounded-full p-2 text-gray-700 hover:bg-green-50"
+            aria-label="Shopping cart"
+            className="relative rounded-full p-2 text-gray-700 transition hover:bg-green-50"
           >
             <ShoppingCart size={22} />
+
             <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-green-600 px-1 text-xs font-bold text-white">
               {cartCount}
             </span>
           </Link>
 
-          <Link
-            href="/login"
-            className="rounded-lg border border-green-600 px-5 py-2.5 text-sm font-semibold text-green-700 transition hover:bg-green-50"
-          >
-            Login
-          </Link>
+          {/* Authentication */}
+          {isPending ? (
+            <div className="h-10 w-24 animate-pulse rounded-lg bg-gray-100" />
+          ) : user ? (
+            <UserAvatar
+              userName={userName}
+              userEmail={userEmail}
+              userImage={userImage}
+              onLogout={handleLogout}
+            />
+          ) : (
+            <>
+              <Link
+                href="/signIn"
+                className="rounded-lg border border-green-600 px-5 py-2.5 text-sm font-semibold text-green-700 transition hover:bg-green-50"
+              >
+                Sign In
+              </Link>
 
-          <Link
-            href="/register"
-            className="rounded-lg bg-green-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-green-700"
-          >
-            Register
-          </Link>
+              <Link
+                href="/signUp"
+                className="rounded-lg bg-green-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-green-700"
+              >
+                Sign Up
+              </Link>
+            </>
+          )}
         </div>
 
+        {/* Mobile Menu Button */}
         <button
+          type="button"
           onClick={() => setIsOpen(!isOpen)}
-          className="rounded-lg p-2 text-gray-700 hover:bg-green-50 md:hidden"
+          className="rounded-lg p-2 text-gray-700 transition hover:bg-green-50 md:hidden"
           aria-label="Toggle menu"
+          aria-expanded={isOpen}
         >
           {isOpen ? <X size={25} /> : <Menu size={25} />}
         </button>
       </nav>
 
+      {/* Mobile Navigation */}
       {isOpen && (
         <div className="border-t border-green-100 bg-white px-5 py-4 md:hidden">
           <div className="flex flex-col gap-4">
+            {/* Navigation Links */}
             {navLinks.map((link) => (
               <Link
                 key={link.name}
                 href={link.href}
-                onClick={() => setIsOpen(false)}
-                className="font-medium text-gray-700 hover:text-green-600"
+                onClick={closeMobileMenu}
+                className="font-medium text-gray-700 transition hover:text-green-600"
               >
                 {link.name}
               </Link>
             ))}
 
-            <Link href="/cart" onClick={() => setIsOpen(false)}>
+            {/* Mobile Search */}
+            <button
+              type="button"
+              className="flex items-center gap-2 text-left font-medium text-gray-700"
+            >
+              <Search size={19} />
+              Search Products
+            </button>
+
+            {/* Mobile Cart */}
+            <Link
+              href="/cart"
+              onClick={closeMobileMenu}
+              className="flex items-center gap-2 text-gray-700"
+            >
+              <ShoppingCart size={19} />
               Shopping Cart ({cartCount})
             </Link>
 
-            <div className="flex gap-3 border-t border-gray-100 pt-4">
-              <Link
-                href="/login"
-                className="flex-1 rounded-lg border border-green-600 py-2 text-center font-semibold text-green-700"
-              >
-                Login
-              </Link>
-              <Link
-                href="/register"
-                className="flex-1 rounded-lg bg-green-600 py-2 text-center font-semibold text-white"
-              >
-                Register
-              </Link>
+            {/* Mobile Authentication */}
+            <div className="border-t border-gray-100 pt-4">
+              {isPending ? (
+                <div className="h-10 animate-pulse rounded-lg bg-gray-100" />
+              ) : user ? (
+                <div className="space-y-4">
+                  {/* Reusable User Avatar */}
+                  <UserAvatar
+                    userName={userName}
+                    userEmail={userEmail}
+                    userImage={userImage}
+                    onLogout={handleLogout}
+                  />
+
+                  {/* Mobile Dashboard Link */}
+                  <Link
+                    href="/dashboard"
+                    onClick={closeMobileMenu}
+                    className="block font-medium text-gray-700 transition hover:text-green-600"
+                  >
+                    Go to Dashboard
+                  </Link>
+                </div>
+              ) : (
+                <div className="flex gap-3">
+                  <Link
+                    href="/signIn"
+                    onClick={closeMobileMenu}
+                    className="flex-1 rounded-lg border border-green-600 py-2 text-center font-semibold text-green-700 transition hover:bg-green-50"
+                  >
+                    Sign In
+                  </Link>
+
+                  <Link
+                    href="/signUp"
+                    onClick={closeMobileMenu}
+                    className="flex-1 rounded-lg bg-green-600 py-2 text-center font-semibold text-white transition hover:bg-green-700"
+                  >
+                    Sign Up
+                  </Link>
+                </div>
+              )}
             </div>
           </div>
         </div>

@@ -6,6 +6,9 @@ const client = new MongoClient(process.env.MONGODB_URI as string, );
 const db = client.db('greenbasket');
 
 export const auth = betterAuth({
+     emailAndPassword: {    
+        enabled: true
+    } ,
   database: mongodbAdapter(db, {
     client,
   }),
