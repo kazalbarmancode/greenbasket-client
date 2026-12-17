@@ -3,6 +3,8 @@ import { Geist, Geist_Mono } from "next/font/google"
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { cn } from "@/lib/utils";
+import Navber from "@/components/Navber";
+import Footer from "@/components/Footer";
 
 const geist = Geist({subsets:['latin'],variable:'--font-sans'})
 
@@ -19,11 +21,16 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      suppressHydrationWarning
+     suppressHydrationWarning
       className={cn("antialiased", fontMono.variable, "font-sans", geist.variable)}
     >
       <body>
-        <ThemeProvider>{children}</ThemeProvider>
+        <Navber></Navber>
+
+        <ThemeProvider>
+          {children}
+          </ThemeProvider>
+          <Footer></Footer>
       </body>
     </html>
   )
