@@ -1,13 +1,14 @@
-"use client"
 
-import Link from "next/link"
-import Image from "next/image"
-import { useState } from "react"
-import { useRouter } from "next/navigation"
-import { Menu, X, ShoppingCart, Search } from "lucide-react"
+"use client";
 
-import { authClient } from "@/lib/auth-client"
-import UserAvatar from "./shared/UserAvatar"
+import Link from "next/link";
+import Image from "next/image";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Menu, X, ShoppingCart, Search } from "lucide-react";
+
+import { authClient } from "@/lib/auth-client";
+import UserAvatar from "./shared/UserAvatar";
 
 const navLinks = [
   { name: "Home", href: "/" },
@@ -15,49 +16,76 @@ const navLinks = [
   { name: "Categories", href: "/categories" },
   { name: "Offers", href: "/offers" },
   { name: "About Us", href: "/about" },
-]
+];
+
+const dashboardRoutes: Record<string, string> = {
+  admin: "/admin/dashboard",
+  store_manager: "/manager/dashboard",
+  customer: "/dashboard",
+  user: "/dashboard",
+};
 
 export default function Navbar() {
-  const [isOpen, setIsOpen] = useState(false)
-
-  const router = useRouter()
+  const [isOpen, setIsOpen] = useState(false);
+  const router = useRouter();
 
   // Better Auth session
-  const { data: session, isPending } = authClient.useSession()
+  const { data: session, isPending } = authClient.useSession();
+  const user = session?.user;
 
-  const user = session?.user
+  const userName = user?.name || "User";
+  const userEmail = user?.email || "";
+  const userImage = user?.image || "";
 
-  const userName = user?.name || "User"
-  const userEmail = user?.email || ""
-  const userImage = user?.image || ""
+  // User role
+  const userRole =
+    (user as typeof user & { role?: string })?.role || "customer";
+
+  // Role-based Dashboard URL
+  const dashboardHref = dashboardRoutes[userRole] || "/dashboard";
 
   // Temporary cart count
-  const cartCount = 0
+  const cartCount = 0;
 
   // Logout
   const handleLogout = async () => {
     try {
-      await authClient.signOut()
+      await authClient.signOut();
 
-      setIsOpen(false)
-
-      router.push("/")
-      router.refresh()
+      setIsOpen(false);
+      router.replace("/");
+      router.refresh();
     } catch (error) {
-      console.error("Logout failed:", error)
+      console.error("Logout failed:", error);
     }
-  }
+  };
 
   // Close mobile menu
   const closeMobileMenu = () => {
-    setIsOpen(false)
-  }
+    setIsOpen(false);
+  };
+
+  // Reusable Avatar
+  const renderUserAvatar = () => (
+    <UserAvatar
+      userName={userName}
+      userEmail={userEmail}
+      userImage={userImage}
+      role={userRole}
+      onLogout={handleLogout}
+    />
+  );
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-green-100 bg-white">
       <nav className="mx-auto flex max-w-7xl items-center justify-between px-6 py-3 lg:px-8">
+
         {/* Logo */}
-        <Link href="/" className="flex items-center" onClick={closeMobileMenu}>
+        <Link
+          href="/"
+          className="flex items-center"
+          onClick={closeMobileMenu}
+        >
           <Image
             src="/images/logo.png"
             alt="GreenBasket Logo"
@@ -69,7 +97,30 @@ export default function Navbar() {
 
         {/* Desktop Navigation */}
         <div className="hidden items-center gap-7 md:flex">
-          {navLinks.map((link) => (
+          <Link
+            href="/"
+            className="text-sm font-semibold text-gray-700 transition hover:text-green-600"
+          >
+            Home
+          </Link>
+
+          <Link
+            href="/shop"
+            className="text-sm font-semibold text-gray-700 transition hover:text-green-600"
+          >
+            Shop
+          </Link>
+
+          {user && (
+            <Link
+              href={dashboardHref}
+              className="text-sm font-semibold text-gray-700 transition hover:text-green-600"
+            >
+              Dashboard
+            </Link>
+          )}
+
+          {navLinks.slice(2).map((link) => (
             <Link
               key={link.name}
               href={link.href}
@@ -82,6 +133,7 @@ export default function Navbar() {
 
         {/* Desktop Actions */}
         <div className="hidden items-center gap-4 md:flex">
+
           {/* Search */}
           <button
             type="button"
@@ -106,14 +158,9 @@ export default function Navbar() {
 
           {/* Authentication */}
           {isPending ? (
-            <div className="h-10 w-24 animate-pulse rounded-lg bg-gray-100" />
+            <div className="h-10 w-10 animate-pulse rounded-full bg-gray-100" />
           ) : user ? (
-            <UserAvatar
-              userName={userName}
-              userEmail={userEmail}
-              userImage={userImage}
-              onLogout={handleLogout}
-            />
+            renderUserAvatar()
           ) : (
             <>
               <Link
@@ -149,8 +196,38 @@ export default function Navbar() {
       {isOpen && (
         <div className="border-t border-green-100 bg-white px-5 py-4 md:hidden">
           <div className="flex flex-col gap-4">
-            {/* Navigation Links */}
-            {navLinks.map((link) => (
+
+            {/* Home */}
+            <Link
+              href="/"
+              onClick={closeMobileMenu}
+              className="font-medium text-gray-700 transition hover:text-green-600"
+            >
+              Home
+            </Link>
+
+            {/* Shop */}
+            <Link
+              href="/shop"
+              onClick={closeMobileMenu}
+              className="font-medium text-gray-700 transition hover:text-green-600"
+            >
+              Shop
+            </Link>
+
+            {/* Role Based Dashboard */}
+            {user && (
+              <Link
+                href={dashboardHref}
+                onClick={closeMobileMenu}
+                className="font-medium text-gray-700 transition hover:text-green-600"
+              >
+                Dashboard
+              </Link>
+            )}
+
+            {/* Other Navigation Links */}
+            {navLinks.slice(2).map((link) => (
               <Link
                 key={link.name}
                 href={link.href}
@@ -181,30 +258,13 @@ export default function Navbar() {
             </Link>
 
             {/* Mobile Authentication */}
-            <div className="border-t border-gray-100 pt-4">
+            <div className="flex items-center justify-end border-t border-gray-100 pt-4">
               {isPending ? (
-                <div className="h-10 animate-pulse rounded-lg bg-gray-100" />
+                <div className="h-10 w-10 animate-pulse rounded-full bg-gray-100" />
               ) : user ? (
-                <div className="space-y-4">
-                  {/* Reusable User Avatar */}
-                  <UserAvatar
-                    userName={userName}
-                    userEmail={userEmail}
-                    userImage={userImage}
-                    onLogout={handleLogout}
-                  />
-
-                  {/* Mobile Dashboard Link */}
-                  <Link
-                    href="/dashboard"
-                    onClick={closeMobileMenu}
-                    className="block font-medium text-gray-700 transition hover:text-green-600"
-                  >
-                    Go to Dashboard
-                  </Link>
-                </div>
+                renderUserAvatar()
               ) : (
-                <div className="flex gap-3">
+                <div className="flex w-full gap-3">
                   <Link
                     href="/signIn"
                     onClick={closeMobileMenu}
@@ -227,5 +287,5 @@ export default function Navbar() {
         </div>
       )}
     </header>
-  )
+  );
 }

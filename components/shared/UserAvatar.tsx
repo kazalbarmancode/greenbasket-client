@@ -28,6 +28,7 @@ interface UserAvatarProps {
   userName: string;
   userEmail: string;
   userImage?: string | null;
+  role: string;
   onLogout: () => void;
 }
 
@@ -35,6 +36,7 @@ export default function UserAvatar({
   userName,
   userEmail,
   userImage,
+  role,
   onLogout,
 }: UserAvatarProps) {
   const router = useRouter();
@@ -47,12 +49,24 @@ export default function UserAvatar({
     .slice(0, 2)
     .toUpperCase();
 
+  // Role-based Dashboard
+  const dashboardRoutes: Record<string, string> = {
+    admin: "/admin/dashboard",
+    store_manager: "/manager/dashboard",
+    customer: "/dashboard",
+  };
+
+  const dashboardHref =
+    dashboardRoutes[role] || "/dashboard";
+
   return (
     <DropdownMenu>
+      {/* Only Avatar in Navbar */}
       <DropdownMenuTrigger
-        className="flex items-center gap-2 rounded-full border border-green-100 py-1 pl-1 pr-3 transition hover:bg-green-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
+        aria-label="Open user menu"
+        className="rounded-full border border-green-100 p-0.5 transition hover:ring-2 hover:ring-green-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
       >
-        <Avatar className="h-9 w-9">
+        <Avatar className="h-10 w-10">
           <AvatarImage
             src={userImage || undefined}
             alt={userName}
@@ -62,16 +76,12 @@ export default function UserAvatar({
             {userInitials || "U"}
           </AvatarFallback>
         </Avatar>
-
-        <span className="max-w-28 truncate text-sm font-semibold text-gray-700">
-          {userName}
-        </span>
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="end" className="w-60">
 
         {/* User Information */}
-        <div className="flex flex-col gap-1 px-2 py-2">
+        <div className="px-3 py-2">
           <p className="font-semibold text-gray-900">
             {userName}
           </p>
@@ -79,13 +89,17 @@ export default function UserAvatar({
           <p className="truncate text-xs text-gray-500">
             {userEmail}
           </p>
+
+          <p className="mt-1 text-xs font-semibold capitalize text-green-700">
+            {role.replace("_", " ")}
+          </p>
         </div>
 
         <DropdownMenuSeparator />
 
-        {/* Dashboard */}
+        {/* Role-based Dashboard */}
         <DropdownMenuItem
-          onClick={() => router.push("/dashboard")}
+          onClick={() => router.push(dashboardHref)}
         >
           <LayoutDashboard className="mr-2 h-4 w-4" />
           Dashboard
