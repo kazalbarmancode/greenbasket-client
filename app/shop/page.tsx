@@ -1,13 +1,9 @@
-
 import Link from "next/link";
-import { getAllProducts } from "@/lib/product-api";
 import ShopProducts from "@/components/products/ShopProducts";
 
 export const dynamic = "force-dynamic";
 
-export default async function ShopPage() {
-  const products = await getAllProducts();
-
+export default function ShopPage() {
   return (
     <main className="min-h-screen bg-slate-50">
       <section className="border-b bg-white">
@@ -36,7 +32,7 @@ export default async function ShopPage() {
           </Link>
         </div>
 
-        <ShopProducts products={products} />
+        <ShopProducts />
       </section>
     </main>
   );

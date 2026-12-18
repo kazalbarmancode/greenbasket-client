@@ -1,16 +1,27 @@
 
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Search, SlidersHorizontal, X } from "lucide-react";
+
 import type { Product } from "@/types/product";
+import { getAllProducts } from "@/lib/product-api";
 import ProductCard from "../dashboard/ProductCard";
 
-interface ShopProductsProps {
-  products: Product[];
-}
+const PRODUCTS_PER_PAGE = 8;
 
-export default function ShopProducts({ products }: ShopProductsProps) {
+const INITIAL_PAGINATION = {
+  total: 0,
+  page: 1,
+  limit: PRODUCTS_PER_PAGE,
+  totalPages: 0,
+};
+
+export default function ShopProducts() {
+  // Products
+  const [products, setProducts] = useState<Product[]>([]);
+
+  // Filters
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("all");
   const [minPrice, setMinPrice] = useState("");
@@ -18,6 +29,108 @@ export default function ShopProducts({ products }: ShopProductsProps) {
   const [inStockOnly, setInStockOnly] = useState(false);
   const [sortBy, setSortBy] = useState("newest");
 
+  // Pagination
+  const [pagination, setPagination] = useState(INITIAL_PAGINATION);
+
+  const [pageState, setPageState] = useState({
+    page: 1,
+    filterKey: "",
+  });
+
+  // Loading and error
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [retryKey, setRetryKey] = useState(0);
+
+  // Filter key
+  const filterKey = JSON.stringify({
+    search,
+    category,
+    minPrice,
+    maxPrice,
+    inStockOnly,
+    sortBy,
+  });
+
+  // Filter change হলে প্রথম পেজে ফিরে যাবে
+  const currentPage =
+    pageState.filterKey === filterKey ? pageState.page : 1;
+
+  // Fetch products from backend
+  useEffect(() => {
+    let active = true;
+
+    const fetchProducts = async () => {
+      setLoading(true);
+      setError("");
+
+      try {
+        const result = await getAllProducts({
+          page: currentPage,
+          limit: PRODUCTS_PER_PAGE,
+          search: search.trim() || undefined,
+          category,
+          minPrice:
+            minPrice !== "" ? Number(minPrice) : undefined,
+          maxPrice:
+            maxPrice !== "" ? Number(maxPrice) : undefined,
+          inStockOnly,
+          sortBy: sortBy === "name" ? "name-asc" : sortBy,
+        });
+
+        if (!active) return;
+
+        if (!result || !Array.isArray(result.data)) {
+          throw new Error("Invalid products API response");
+        }
+
+        if (!result.pagination) {
+          throw new Error("Pagination data is missing from API");
+        }
+
+        setProducts(result.data);
+        setPagination(result.pagination);
+      } catch (err) {
+        if (!active) return;
+
+        console.error("Shop Products Error:", err);
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load products."
+        );
+
+        setProducts([]);
+        setPagination(INITIAL_PAGINATION);
+      } finally {
+        if (active) {
+          setLoading(false);
+        }
+      }
+    };
+
+    const timer = setTimeout(
+      fetchProducts,
+      search.trim() ? 350 : 0
+    );
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [
+    currentPage,
+    search,
+    category,
+    minPrice,
+    maxPrice,
+    inStockOnly,
+    sortBy,
+    retryKey,
+  ]);
+
+  // Categories from currently loaded products
   const categories = useMemo(() => {
     return [
       ...new Set(
@@ -28,99 +141,22 @@ export default function ShopProducts({ products }: ShopProductsProps) {
     ].sort();
   }, [products]);
 
-  const filteredProducts = useMemo(() => {
-    let result = [...products];
+  // Change page
+  const changePage = (page: number) => {
+    if (page < 1 || page > pagination.totalPages) return;
 
-    // Search by product name, store, category, description, etc.
-    const query = search.trim().toLowerCase();
+    setPageState({
+      page,
+      filterKey,
+    });
+  };
 
-    if (query) {
-      result = result.filter((product) => {
-        const searchableText = [
-          product.name,
-          product.slug,
-          product.description,
-          product.storeName,
-          product.categoryName,
-          product.unit,
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase();
+  // Retry fetching
+  const handleRetry = () => {
+    setRetryKey((previous) => previous + 1);
+  };
 
-        return searchableText.includes(query);
-      });
-    }
-
-    // Category filter
-    if (category !== "all") {
-      result = result.filter(
-        (product) => product.categoryName === category
-      );
-    }
-
-    // Price filter
-    if (minPrice !== "") {
-      result = result.filter(
-        (product) => product.price >= Number(minPrice)
-      );
-    }
-
-    if (maxPrice !== "") {
-      result = result.filter(
-        (product) => product.price <= Number(maxPrice)
-      );
-    }
-
-    // Availability filter
-    if (inStockOnly) {
-      result = result.filter(
-        (product) => product.availability && product.stock > 0
-      );
-    }
-
-    // Sorting
-    switch (sortBy) {
-      case "price-low":
-        result.sort(
-          (a, b) =>
-            (a.discountPrice ?? a.price) -
-            (b.discountPrice ?? b.price)
-        );
-        break;
-
-      case "price-high":
-        result.sort(
-          (a, b) =>
-            (b.discountPrice ?? b.price) -
-            (a.discountPrice ?? a.price)
-        );
-        break;
-
-      case "name":
-        result.sort((a, b) => a.name.localeCompare(b.name));
-        break;
-
-      case "newest":
-      default:
-        result.sort(
-          (a, b) =>
-            new Date(b.createdAt ?? 0).getTime() -
-            new Date(a.createdAt ?? 0).getTime()
-        );
-    }
-
-    return result;
-  }, [
-    products,
-    search,
-    category,
-    minPrice,
-    maxPrice,
-    inStockOnly,
-    sortBy,
-  ]);
-
+  // Clear filters
   const clearFilters = () => {
     setSearch("");
     setCategory("all");
@@ -128,6 +164,11 @@ export default function ShopProducts({ products }: ShopProductsProps) {
     setMaxPrice("");
     setInStockOnly(false);
     setSortBy("newest");
+
+    setPageState({
+      page: 1,
+      filterKey: "",
+    });
   };
 
   return (
@@ -150,12 +191,14 @@ export default function ShopProducts({ products }: ShopProductsProps) {
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="h-5 w-5 text-emerald-600" />
+
             <h3 className="font-semibold text-slate-900">
               Filter Products
             </h3>
           </div>
 
           <button
+            type="button"
             onClick={clearFilters}
             className="flex items-center gap-1 text-sm font-medium text-red-500 hover:text-red-600"
           >
@@ -170,12 +213,14 @@ export default function ShopProducts({ products }: ShopProductsProps) {
             <label className="mb-2 block text-sm font-medium text-slate-700">
               Category
             </label>
+
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-emerald-500"
             >
               <option value="all">All Categories</option>
+
               {categories.map((item) => (
                 <option key={item} value={item}>
                   {item}
@@ -189,6 +234,7 @@ export default function ShopProducts({ products }: ShopProductsProps) {
             <label className="mb-2 block text-sm font-medium text-slate-700">
               Minimum Price (৳)
             </label>
+
             <input
               type="number"
               min="0"
@@ -204,6 +250,7 @@ export default function ShopProducts({ products }: ShopProductsProps) {
             <label className="mb-2 block text-sm font-medium text-slate-700">
               Maximum Price (৳)
             </label>
+
             <input
               type="number"
               min="0"
@@ -219,6 +266,7 @@ export default function ShopProducts({ products }: ShopProductsProps) {
             <label className="mb-2 block text-sm font-medium text-slate-700">
               Sort By
             </label>
+
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
@@ -240,28 +288,100 @@ export default function ShopProducts({ products }: ShopProductsProps) {
             onChange={(e) => setInStockOnly(e.target.checked)}
             className="h-4 w-4 accent-emerald-600"
           />
+
           Show only available products
         </label>
       </div>
 
-      {/* Product Results */}
+      {/* Results Header */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-bold text-slate-900">
           All Products
         </h2>
 
         <p className="text-sm text-slate-500">
-          Showing {filteredProducts.length} of {products.length} products
+          Showing {products.length} of {pagination.total} products
         </p>
       </div>
 
-      {filteredProducts.length > 0 ? (
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
-          {filteredProducts.map((product) => (
-            <ProductCard key={product._id} product={product} />
-          ))}
+      {/* Loading */}
+      {loading ? (
+        <div className="py-16 text-center text-sm text-slate-500">
+          Loading products...
         </div>
+      ) : error ? (
+        /* Error */
+        <div className="rounded-2xl border border-red-200 bg-white px-4 py-16 text-center">
+          <p className="text-sm text-red-500">
+            {error}
+          </p>
+
+          <button
+            type="button"
+            onClick={handleRetry}
+            className="mt-4 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+          >
+            Try Again
+          </button>
+        </div>
+      ) : products.length > 0 ? (
+        <>
+          {/* Product Grid */}
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+            {products.map((product) => (
+              <ProductCard
+                key={product._id}
+                product={product}
+              />
+            ))}
+          </div>
+
+          {/* Pagination */}
+          {pagination.totalPages > 1 && (
+            <div className="mt-10 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                disabled={currentPage === 1 || loading}
+                onClick={() => changePage(currentPage - 1)}
+                className="rounded-lg border bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Previous
+              </button>
+
+              {Array.from(
+                { length: pagination.totalPages },
+                (_, index) => index + 1
+              ).map((page) => (
+                <button
+                  type="button"
+                  key={page}
+                  onClick={() => changePage(page)}
+                  disabled={loading}
+                  className={`h-10 min-w-10 rounded-lg px-3 text-sm font-semibold ${
+                    currentPage === page
+                      ? "bg-emerald-600 text-white"
+                      : "border bg-white text-slate-700 hover:bg-emerald-50"
+                  }`}
+                >
+                  {page}
+                </button>
+              ))}
+
+              <button
+                type="button"
+                disabled={
+                  currentPage === pagination.totalPages || loading
+                }
+                onClick={() => changePage(currentPage + 1)}
+                className="rounded-lg border bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                Next
+              </button>
+            </div>
+          )}
+        </>
       ) : (
+        /* Empty State */
         <div className="rounded-2xl border border-dashed bg-white px-4 py-16 text-center">
           <Search className="mx-auto mb-3 h-10 w-10 text-slate-300" />
 
@@ -274,6 +394,7 @@ export default function ShopProducts({ products }: ShopProductsProps) {
           </p>
 
           <button
+            type="button"
             onClick={clearFilters}
             className="mt-5 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
           >

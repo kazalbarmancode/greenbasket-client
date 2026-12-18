@@ -1,7 +1,6 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ShoppingCart} from "lucide-react";
 
 import type { Product } from "@/types/product";
 
@@ -89,14 +88,12 @@ export default function ProductCard({ product }: ProductCardProps) {
             : "Currently unavailable"}
         </p>
 
-        <button
-          type="button"
-          disabled={!product.availability}
-          className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
-        >
-          <ShoppingCart size={17} />
-          Add to Cart
-        </button>
+        <Link
+  href={`/shop/${product.slug}`}
+  className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-emerald-700 hover:shadow-lg"
+>
+  View Details
+</Link>
       </div>
     </div>
   );
