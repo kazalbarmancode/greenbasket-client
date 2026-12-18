@@ -17,14 +17,6 @@ const navLinks = [
   { name: "Offers", href: "/offers" },
   { name: "About Us", href: "/about" },
 ];
-
-const dashboardRoutes: Record<string, string> = {
-  admin: "/admin/dashboard",
-  store_manager: "/manager/dashboard",
-  customer: "/dashboard",
-  user: "/dashboard",
-};
-
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
   const router = useRouter();
@@ -42,8 +34,7 @@ export default function Navbar() {
     (user as typeof user & { role?: string })?.role || "customer";
 
   // Role-based Dashboard URL
-  const dashboardHref = dashboardRoutes[userRole] || "/dashboard";
-
+const dashboardHref = "/dashboard";
   // Temporary cart count
   const cartCount = 0;
 
