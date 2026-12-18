@@ -122,3 +122,24 @@ export async function getAllProducts(
 
   return result;
 }
+
+export async function getProductBySlug(
+  slug: string
+): Promise<Product> {
+  if (!API_URL) {
+    throw new Error("NEXT_PUBLIC_API_URL is not configured");
+  }
+
+  const response = await fetch(
+    `${API_URL}/api/products/slug/${encodeURIComponent(slug)}`,
+    { cache: "no-store" }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "Failed to fetch product");
+  }
+
+  return result.data;
+}
