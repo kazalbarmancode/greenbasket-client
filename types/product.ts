@@ -13,6 +13,7 @@ export interface Product {
   stock: number;
   availability: boolean;
   isFeatured?: boolean;
+  createdAt?: string | Date;
 }
 
 export interface FeaturedProductsResponse {
