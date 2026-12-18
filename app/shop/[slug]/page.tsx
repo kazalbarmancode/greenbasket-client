@@ -9,8 +9,8 @@ import {
 } from "lucide-react";
 import { notFound } from "next/navigation";
 
-import { getProductBySlug } from "@/lib/product-api";
 import AddToCartSection from "@/components/dashboard/AddToCartSection";
+import { getProductBySlug } from "@/lib/product-server-api";
 interface ProductDetailsPageProps {
   params: Promise<{
     slug: string;

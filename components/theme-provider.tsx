@@ -1,4 +1,3 @@
-
 "use client";
 
 import * as React from "react";
@@ -13,6 +12,7 @@ export function ThemeProvider({
       attribute="class"
       defaultTheme="light"
       enableSystem={false}
+      disableTransitionOnChange
       {...props}
     >
       {children}
