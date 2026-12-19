@@ -1,0 +1,527 @@
+
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+
+import { authClient } from "@/lib/auth-client";
+import {
+  getMyOrders,
+  getMyOrderCount,
+  type CustomerOrder,
+} from "@/lib/order-api";
+
+import {
+  LayoutDashboard,
+  ShoppingBag,
+  Heart,
+  ShoppingCart,
+  CreditCard,
+  User,
+  Package,
+  ArrowUpRight,
+  Clock,
+  MapPin,
+  Loader2,
+  AlertCircle,
+  Leaf,
+  RefreshCw,
+} from "lucide-react";
+
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Separator } from "@/components/ui/separator";
+
+export default function CustomerDashboardPage() {
+  const router = useRouter();
+
+  const { data: session, isPending } = authClient.useSession();
+
+  const [orders, setOrders] = useState<CustomerOrder[]>([]);
+  const [totalOrders, setTotalOrders] = useState(0);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [ordersError, setOrdersError] = useState("");
+
+  const user = session?.user;
+
+  const role = (
+    user as typeof user & {
+      role?: string;
+    }
+  )?.role || "customer";
+
+  // Authentication and role protection
+  useEffect(() => {
+    if (isPending) return;
+
+    if (!session) {
+      router.replace("/sign-in?callbackURL=/dashboard/customer");
+      return;
+    }
+
+    if (role === "admin") {
+      router.replace("/dashboard/admin");
+    } else if (role === "store_manager") {
+      router.replace("/dashboard/store-manager");
+    }
+  }, [isPending, session, role, router]);
+
+  // Fetch customer orders
+  useEffect(() => {
+    if (isPending || !session || role !== "customer") return;
+
+    let isMounted = true;
+
+    const fetchOrders = async () => {
+      try {
+        setOrdersLoading(true);
+        setOrdersError("");
+
+        const [orderData, orderCount] = await Promise.all([
+          getMyOrders(),
+          getMyOrderCount(),
+        ]);
+
+        if (isMounted) {
+          setOrders(orderData);
+          setTotalOrders(orderCount);
+        }
+      } catch (error) {
+        if (isMounted) {
+          setOrdersError(
+            error instanceof Error
+              ? error.message
+              : "Failed to load orders."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setOrdersLoading(false);
+        }
+      }
+    };
+
+    void fetchOrders();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isPending, session, role]);
+
+  if (isPending || !session || role !== "customer") {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-8 w-8 animate-spin text-green-600" />
+          <p className="text-sm text-muted-foreground">
+            Loading your dashboard...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  const firstLetter = user?.name?.charAt(0).toUpperCase() || "U";
+
+  const stats = [
+    {
+      title: "Total Orders",
+      value: ordersLoading ? "..." : String(totalOrders),
+      description: "Your total orders",
+      icon: ShoppingBag,
+      href: "/dashboard/orders",
+    },
+    {
+      title: "Wishlist",
+      value: "0",
+      description: "Saved products",
+      icon: Heart,
+      href: "/dashboard/wishlist",
+    },
+    {
+      title: "Cart Items",
+      value: "0",
+      description: "Items in your cart",
+      icon: ShoppingCart,
+      href: "/cart",
+    },
+    {
+      title: "Payments",
+      value: "0",
+      description: "Completed payments",
+      icon: CreditCard,
+      href: "/dashboard/payments",
+    },
+  ];
+
+  return (
+    <div className="min-h-screen bg-muted/30">
+      <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6 lg:px-8">
+
+        {/* Header */}
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div>
+            <div className="mb-2 flex items-center gap-2 text-sm text-muted-foreground">
+              <LayoutDashboard className="h-4 w-4" />
+              Customer Dashboard
+            </div>
+
+            <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
+              My Dashboard
+            </h1>
+
+            <p className="mt-1 text-sm text-muted-foreground">
+              Manage your orders, wishlist and account.
+            </p>
+          </div>
+
+          <Badge className="w-fit bg-green-100 px-3 py-1 text-green-700 hover:bg-green-100">
+            <Leaf className="mr-1 h-3.5 w-3.5" />
+            Customer Account
+          </Badge>
+        </div>
+
+        {/* Welcome Banner */}
+        <Card className="overflow-hidden border-none bg-linear-to-r from-green-700 via-green-600 to-emerald-500 text-white shadow-lg">
+          <CardContent className="flex flex-col justify-between gap-6 p-6 sm:flex-row sm:items-center sm:p-8">
+            <div>
+              <p className="text-sm font-medium text-green-100">
+                Welcome back!
+              </p>
+
+              <h2 className="mt-2 text-2xl font-bold sm:text-3xl">
+                Hello, {user?.name || "Customer"}!
+              </h2>
+
+              <p className="mt-2 max-w-xl text-sm leading-6 text-green-50">
+                Fresh groceries are waiting for you. Explore our
+                products and enjoy convenient shopping with GreenBasket.
+              </p>
+
+              <Button
+                className="mt-5 bg-white text-green-700 hover:bg-green-50"
+              >
+                <Link href="/shop">
+                  Start Shopping
+                  <ArrowUpRight className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+            </div>
+
+            <div className="hidden rounded-2xl bg-white/10 p-6 sm:block">
+              <ShoppingBag className="h-24 w-24 text-white/80" />
+            </div>
+          </CardContent>
+        </Card>
+
+        {/* Statistics */}
+        <section>
+          <div className="mb-4">
+            <h2 className="text-xl font-semibold">Overview</h2>
+            <p className="text-sm text-muted-foreground">
+              Your shopping activity at a glance.
+            </p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {stats.map((stat) => {
+              const Icon = stat.icon;
+
+              return (
+                <Link key={stat.title} href={stat.href} className="group">
+                  <Card className="h-full transition-all duration-300 hover:-translate-y-1 hover:border-green-500/50 hover:shadow-md">
+                    <CardContent className="flex items-center justify-between p-5">
+                      <div>
+                        <p className="text-sm text-muted-foreground">
+                          {stat.title}
+                        </p>
+
+                        <h3 className="mt-2 text-2xl font-bold">
+                          {stat.value}
+                        </h3>
+
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {stat.description}
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl bg-green-100 p-3 text-green-700 transition-colors group-hover:bg-green-600 group-hover:text-white">
+                        <Icon className="h-6 w-6" />
+                      </div>
+                    </CardContent>
+                  </Card>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Quick Actions */}
+        <section>
+          <div className="mb-4">
+            <h2 className="text-xl font-semibold">Quick Actions</h2>
+            <p className="text-sm text-muted-foreground">
+              Quickly access your important pages.
+            </p>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              {
+                title: "My Orders",
+                description: "View and track your orders",
+                icon: Package,
+                href: "/dashboard/orders",
+              },
+              {
+                title: "My Wishlist",
+                description: "View your saved products",
+                icon: Heart,
+                href: "/dashboard/wishlist",
+              },
+              {
+                title: "Shopping Cart",
+                description: "Manage your cart items",
+                icon: ShoppingCart,
+                href: "/cart",
+              },
+              {
+                title: "My Profile",
+                description: "Manage your account",
+                icon: User,
+                href: "/dashboard/profile",
+              },
+            ].map((action) => {
+              const Icon = action.icon;
+
+              return (
+                <Link
+                  key={action.title}
+                  href={action.href}
+                  className="group"
+                >
+                  <Card className="h-full transition-all duration-300 hover:-translate-y-1 hover:border-green-500/50 hover:shadow-md">
+                    <CardContent className="p-5">
+                      <div className="mb-4 flex items-center justify-between">
+                        <div className="rounded-lg bg-green-100 p-3 text-green-700">
+                          <Icon className="h-5 w-5" />
+                        </div>
+
+                        <ArrowUpRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:-translate-y-1 group-hover:translate-x-1 group-hover:text-green-600" />
+                      </div>
+
+                      <h3 className="font-semibold">
+                        {action.title}
+                      </h3>
+
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {action.description}
+                      </p>
+                    </CardContent>
+                  </Card>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Recent Orders */}
+        <section>
+          <Card>
+            <CardHeader className="flex flex-row items-center justify-between gap-3">
+              <div>
+                <CardTitle>Recent Orders</CardTitle>
+                <CardDescription>
+                  Your latest shopping orders.
+                </CardDescription>
+              </div>
+
+              <Button variant="outline" size="sm">
+                <Link href="/dashboard/orders">
+                  View All
+                  <ArrowUpRight className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+            </CardHeader>
+
+            <Separator />
+
+            <CardContent className="py-6">
+              {ordersLoading ? (
+                <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
+                  <Loader2 className="h-5 w-5 animate-spin" />
+                  Loading orders...
+                </div>
+              ) : ordersError ? (
+                <div className="flex flex-col items-center gap-3 py-8 text-center">
+                  <AlertCircle className="h-8 w-8 text-red-500" />
+                  <p className="text-sm text-red-500">{ordersError}</p>
+
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => window.location.reload()}
+                  >
+                    <RefreshCw className="mr-2 h-4 w-4" />
+                    Try Again
+                  </Button>
+                </div>
+              ) : orders.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-8 text-center">
+                  <div className="rounded-full bg-muted p-4">
+                    <ShoppingBag className="h-8 w-8 text-muted-foreground" />
+                  </div>
+
+                  <h3 className="mt-4 font-semibold">No orders yet</h3>
+
+                  <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+                    You have not placed any orders yet. Start shopping
+                    to see your orders here.
+                  </p>
+
+                  <Button
+                    className="mt-5 bg-green-600 hover:bg-green-700"
+                  >
+                    <Link href="/shop">Explore Products</Link>
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {orders.slice(0, 5).map((order) => (
+                    <div
+                      key={order._id}
+                      className="flex flex-col justify-between gap-3 rounded-xl border p-4 transition-colors hover:bg-muted/30 sm:flex-row sm:items-center"
+                    >
+                      <div>
+                        <p className="font-semibold">
+                          {order.orderNumber}
+                        </p>
+
+                        <p className="mt-1 text-xs text-muted-foreground">
+                          {new Date(order.createdAt).toLocaleDateString()}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-4 sm:justify-end">
+                        <div>
+                          <p className="font-semibold">
+                            ৳{order.totalAmount.toLocaleString()}
+                          </p>
+
+                          <Badge variant="outline" className="mt-1 capitalize">
+                            {order.orderStatus.replaceAll("_", " ")}
+                          </Badge>
+                        </div>
+
+                        <Link
+                          href="/dashboard/orders"
+                          className="text-sm font-medium text-green-700 hover:underline"
+                        >
+                          Details
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </section>
+
+        {/* Account Information */}
+        <section>
+          <Card>
+            <CardHeader>
+              <CardTitle>Account Information</CardTitle>
+              <CardDescription>
+                Your personal account details.
+              </CardDescription>
+            </CardHeader>
+
+            <CardContent className="space-y-5">
+              <div className="flex items-center gap-4">
+                <Avatar className="h-14 w-14">
+                  <AvatarFallback className="bg-green-100 text-lg font-bold text-green-700">
+                    {firstLetter}
+                  </AvatarFallback>
+                </Avatar>
+
+                <div>
+                  <h3 className="font-semibold">
+                    {user?.name || "Customer"}
+                  </h3>
+
+                  <p className="text-sm text-muted-foreground">
+                    {user?.email}
+                  </p>
+                </div>
+              </div>
+
+              <Separator />
+
+              <div className="grid gap-5 sm:grid-cols-2">
+                <div className="flex items-center gap-3">
+                  <User className="h-5 w-5 text-muted-foreground" />
+                  <div>
+                    <p className="text-xs text-muted-foreground">Full Name</p>
+                    <p className="text-sm font-medium">
+                      {user?.name || "Not provided"}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <CreditCard className="h-5 w-5 text-muted-foreground" />
+                  <div>
+                    <p className="text-xs text-muted-foreground">
+                      Email Address
+                    </p>
+                    <p className="text-sm font-medium">{user?.email}</p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <Clock className="h-5 w-5 text-muted-foreground" />
+                  <div>
+                    <p className="text-xs text-muted-foreground">
+                      Account Status
+                    </p>
+                    <p className="text-sm font-medium text-green-600">
+                      Active
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <MapPin className="h-5 w-5 text-muted-foreground" />
+                  <div>
+                    <p className="text-xs text-muted-foreground">
+                      Account Type
+                    </p>
+                    <p className="text-sm font-medium">Customer</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="pt-2">
+                <Button  variant="outline">
+                  <Link href="/dashboard/profile">Edit Profile</Link>
+                </Button>
+              </div>
+            </CardContent>
+          </Card>
+        </section>
+      </div>
+    </div>
+  );
+}

@@ -1,14 +1,22 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 
 import type { Product } from "@/types/product";
 import { getAllProducts } from "@/lib/product-api";
 import ProductCard from "../dashboard/ProductCard";
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL;
 const PRODUCTS_PER_PAGE = 8;
+
+type Category = {
+  _id: string;
+  name: string;
+  slug: string;
+  isActive: boolean;
+};
 
 const INITIAL_PAGINATION = {
   total: 0,
@@ -20,6 +28,11 @@ const INITIAL_PAGINATION = {
 export default function ShopProducts() {
   // Products
   const [products, setProducts] = useState<Product[]>([]);
+
+  // Dynamic Categories
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoryLoading, setCategoryLoading] = useState(true);
+  const [categoryError, setCategoryError] = useState("");
 
   // Filters
   const [search, setSearch] = useState("");
@@ -37,12 +50,12 @@ export default function ShopProducts() {
     filterKey: "",
   });
 
-  // Loading and error
+  // Loading and Error
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retryKey, setRetryKey] = useState(0);
 
-  // Filter key
+  // Filter Key
   const filterKey = JSON.stringify({
     search,
     category,
@@ -52,11 +65,67 @@ export default function ShopProducts() {
     sortBy,
   });
 
-  // Filter change হলে প্রথম পেজে ফিরে যাবে
   const currentPage =
     pageState.filterKey === filterKey ? pageState.page : 1;
 
-  // Fetch products from backend
+  // Fetch Dynamic Categories
+  useEffect(() => {
+    let active = true;
+
+    const fetchCategories = async () => {
+      setCategoryLoading(true);
+      setCategoryError("");
+
+      try {
+        if (!API_URL) {
+          throw new Error("API URL is not configured.");
+        }
+
+        const response = await fetch(
+          `${API_URL}/api/categories`,
+          { cache: "no-store" }
+        );
+
+        const result = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(
+            result.message || "Failed to fetch categories."
+          );
+        }
+
+        if (!Array.isArray(result.data)) {
+          throw new Error("Invalid categories API response.");
+        }
+
+        if (active) {
+          setCategories(result.data);
+        }
+      } catch (err) {
+        if (!active) return;
+
+        console.error("Categories API Error:", err);
+
+        setCategoryError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load categories."
+        );
+      } finally {
+        if (active) {
+          setCategoryLoading(false);
+        }
+      }
+    };
+
+    fetchCategories();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Fetch Products
   useEffect(() => {
     let active = true;
 
@@ -81,11 +150,11 @@ export default function ShopProducts() {
         if (!active) return;
 
         if (!result || !Array.isArray(result.data)) {
-          throw new Error("Invalid products API response");
+          throw new Error("Invalid products API response.");
         }
 
         if (!result.pagination) {
-          throw new Error("Pagination data is missing from API");
+          throw new Error("Pagination data is missing.");
         }
 
         setProducts(result.data);
@@ -130,18 +199,7 @@ export default function ShopProducts() {
     retryKey,
   ]);
 
-  // Categories from currently loaded products
-  const categories = useMemo(() => {
-    return [
-      ...new Set(
-        products
-          .map((product) => product.categoryName)
-          .filter((name): name is string => Boolean(name))
-      ),
-    ].sort();
-  }, [products]);
-
-  // Change page
+  // Change Page
   const changePage = (page: number) => {
     if (page < 1 || page > pagination.totalPages) return;
 
@@ -151,12 +209,21 @@ export default function ShopProducts() {
     });
   };
 
-  // Retry fetching
+  // Retry Products
   const handleRetry = () => {
     setRetryKey((previous) => previous + 1);
   };
 
-  // Clear filters
+  // Retry Categories
+  const handleCategoryRetry = () => {
+    setCategoryError("");
+    setCategoryLoading(true);
+
+    // Re-fetch through retry state is handled below
+    window.location.reload();
+  };
+
+  // Clear Filters
   const clearFilters = () => {
     setSearch("");
     setCategory("all");
@@ -208,7 +275,7 @@ export default function ShopProducts() {
         </div>
 
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {/* Category */}
+          {/* Dynamic Category */}
           <div>
             <label className="mb-2 block text-sm font-medium text-slate-700">
               Category
@@ -217,16 +284,34 @@ export default function ShopProducts() {
             <select
               value={category}
               onChange={(e) => setCategory(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-emerald-500"
+              disabled={categoryLoading}
+              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-emerald-500 disabled:cursor-wait disabled:bg-slate-100"
             >
-              <option value="all">All Categories</option>
+              <option value="all">
+                {categoryLoading
+                  ? "Loading categories..."
+                  : "All Categories"}
+              </option>
 
               {categories.map((item) => (
-                <option key={item} value={item}>
-                  {item}
+                <option key={item._id} value={item.name}>
+                  {item.name}
                 </option>
               ))}
             </select>
+
+            {categoryError && (
+              <div className="mt-2 text-xs text-red-500">
+                {categoryError}
+                <button
+                  type="button"
+                  onClick={handleCategoryRetry}
+                  className="ml-2 font-semibold underline"
+                >
+                  Reload
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Minimum Price */}
@@ -310,11 +395,8 @@ export default function ShopProducts() {
           Loading products...
         </div>
       ) : error ? (
-        /* Error */
         <div className="rounded-2xl border border-red-200 bg-white px-4 py-16 text-center">
-          <p className="text-sm text-red-500">
-            {error}
-          </p>
+          <p className="text-sm text-red-500">{error}</p>
 
           <button
             type="button"
@@ -381,7 +463,6 @@ export default function ShopProducts() {
           )}
         </>
       ) : (
-        /* Empty State */
         <div className="rounded-2xl border border-dashed bg-white px-4 py-16 text-center">
           <Search className="mx-auto mb-3 h-10 w-10 text-slate-300" />
 

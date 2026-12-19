@@ -53,7 +53,7 @@ export async function getFeaturedProducts(): Promise<Product[]> {
   }
 }
 
-// All Products with Server-side Pagination
+// All Products with Pagination and Filters
 export async function getAllProducts(
   params: ProductQueryParams = {}
 ): Promise<ProductsResponse> {
@@ -66,8 +66,8 @@ export async function getAllProducts(
   query.set("page", String(params.page ?? 1));
   query.set("limit", String(params.limit ?? 8));
 
-  if (params.search) {
-    query.set("search", params.search);
+  if (params.search?.trim()) {
+    query.set("search", params.search.trim());
   }
 
   if (params.category && params.category !== "all") {
@@ -90,39 +90,28 @@ export async function getAllProducts(
 
   const apiUrl = `${API_URL}/api/products?${query.toString()}`;
 
-  console.log("Products API URL:", apiUrl);
+  const response = await fetch(apiUrl, {
+    cache: "no-store",
+  });
 
-  let response: Response;
+  const result = await response.json();
 
-  try {
-    response = await fetch(apiUrl, {
-      cache: "no-store",
-    });
-  } catch (error) {
-    console.error("Network / CORS Error:", error);
+  if (!response.ok || !result.success) {
+    console.error("Products API Error:", result);
 
     throw new Error(
-      "Cannot connect to the Products API. Check backend server, API URL and CORS."
+      result.message || `Products API failed with status ${response.status}`
     );
   }
-
-  if (!response.ok) {
-    const errorText = await response.text();
-
-    console.error("Products API Response Error:", errorText);
-
-    throw new Error(`Products API failed with status ${response.status}`);
-  }
-
-  const result: ProductsResponse = await response.json();
 
   if (!Array.isArray(result.data) || !result.pagination) {
     throw new Error("Invalid Products API response structure");
   }
 
-  return result;
+  return result as ProductsResponse;
 }
 
+// Single Product Details
 export async function getProductBySlug(
   slug: string
 ): Promise<Product> {
@@ -141,5 +130,5 @@ export async function getProductBySlug(
     throw new Error(result.message || "Failed to fetch product");
   }
 
-  return result.data;
+  return result.data as Product;
 }
