@@ -3,11 +3,13 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { authClient } from "@/lib/auth-client";
+
 import {
   getAllCategories,
   createCategory,
   updateCategory,
   deactivateCategory,
+  activateCategory,
   type Category,
   type CategoryInput,
 } from "@/lib/category-api";
@@ -20,7 +22,6 @@ import {
   FolderOpen,
   Loader2,
   ImageIcon,
-  RefreshCw,
 } from "lucide-react";
 
 import {
@@ -62,60 +63,67 @@ export default function AdminCategoriesPage() {
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [editingCategory, setEditingCategory] = useState<Category | null>(null);
+  const [editingCategory, setEditingCategory] =
+    useState<Category | null>(null);
   const [form, setForm] = useState<CategoryInput>(emptyForm);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const userRole = (session?.user as { role?: string } | undefined)?.role;
+  const userRole = (
+    session?.user as { role?: string } | undefined
+  )?.role;
 
   const loadCategories = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
+
       const data = await getAllCategories();
       setCategories(data);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Failed to load categories."
+        err instanceof Error
+          ? err.message
+          : "Failed to load categories."
       );
     } finally {
       setLoading(false);
     }
   }, []);
-useEffect(() => {
-  if (isPending || userRole !== "admin") return;
 
-  let cancelled = false;
+  useEffect(() => {
+    if (isPending || userRole !== "admin") return;
 
-  const fetchCategories = async () => {
-    try {
-      const data = await getAllCategories();
+    let cancelled = false;
 
-      if (!cancelled) {
-        setCategories(data);
+    const fetchCategories = async () => {
+      try {
+        const data = await getAllCategories();
+
+        if (!cancelled) {
+          setCategories(data);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Failed to load categories."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
-    } catch (err) {
-      if (!cancelled) {
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to load categories."
-        );
-      }
-    } finally {
-      if (!cancelled) {
-        setLoading(false);
-      }
-    }
-  };
+    };
 
-  void fetchCategories();
+    void fetchCategories();
 
-  return () => {
-    cancelled = true;
-  };
-}, [isPending, userRole]);
+    return () => {
+      cancelled = true;
+    };
+  }, [isPending, userRole]);
 
   const filteredCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -129,18 +137,23 @@ useEffect(() => {
     );
   }, [categories, search]);
 
-  const activeCount = categories.filter((item) => item.isActive).length;
+  const activeCount = categories.filter(
+    (item) => item.isActive
+  ).length;
+
   const inactiveCount = categories.length - activeCount;
 
   const openCreateDialog = () => {
     setEditingCategory(null);
     setForm(emptyForm);
     setError("");
+    setSuccess("");
     setDialogOpen(true);
   };
 
   const openEditDialog = (category: Category) => {
     setEditingCategory(category);
+
     setForm({
       name: category.name,
       slug: category.slug,
@@ -149,11 +162,15 @@ useEffect(() => {
       parentCategoryId: category.parentCategoryId,
       sortOrder: category.sortOrder,
     });
+
     setError("");
+    setSuccess("");
     setDialogOpen(true);
   };
 
-  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
     event.preventDefault();
 
     try {
@@ -173,44 +190,52 @@ useEffect(() => {
       await loadCategories();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Something went wrong."
+        err instanceof Error
+          ? err.message
+          : "Something went wrong."
       );
     } finally {
       setSaving(false);
     }
   };
 
+  // Activate or deactivate category
   const handleDeactivate = async (category: Category) => {
-    const action = category.isActive ? "deactivate" : "activate";
+    const action = category.isActive
+      ? "deactivate"
+      : "activate";
 
-    if (category.isActive) {
-      const confirmed = window.confirm(
-        `Are you sure you want to deactivate "${category.name}"?`
-      );
+    const confirmed = window.confirm(
+      `Are you sure you want to ${action} "${category.name}"?`
+    );
 
-      if (!confirmed) return;
+    if (!confirmed) return;
 
-      try {
-        setError("");
-        setSuccess("");
+    try {
+      setError("");
+      setSuccess("");
+
+      if (category.isActive) {
         await deactivateCategory(category._id);
         setSuccess("Category deactivated successfully.");
-        await loadCategories();
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Failed to deactivate category."
-        );
+      } else {
+        await activateCategory(category._id);
+        setSuccess("Category activated successfully.");
       }
-    } else {
+
+      await loadCategories();
+    } catch (err) {
       setError(
-        "Your backend currently supports deactivation only. Reactivation is not available yet."
+        err instanceof Error
+          ? err.message
+          : `Failed to ${action} category.`
       );
     }
   };
 
-  if (isPending || loading && userRole === "admin") {
+  if (isPending) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
+      <div className="flex min-h-[50vh] items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-emerald-600" />
       </div>
     );
@@ -221,7 +246,9 @@ useEffect(() => {
       <div className="p-6">
         <Card>
           <CardContent className="py-10 text-center">
-            <h2 className="text-xl font-semibold">Access Denied</h2>
+            <h2 className="text-xl font-semibold">
+              Access Denied
+            </h2>
             <p className="mt-2 text-sm text-muted-foreground">
               Only administrators can manage categories.
             </p>
@@ -243,7 +270,10 @@ useEffect(() => {
           </p>
         </div>
 
-        <Button onClick={openCreateDialog} className="bg-emerald-600 hover:bg-emerald-700">
+        <Button
+          onClick={openCreateDialog}
+          className="bg-emerald-600 hover:bg-emerald-700"
+        >
           <Plus className="mr-2 h-4 w-4" />
           Add Category
         </Button>
@@ -265,8 +295,12 @@ useEffect(() => {
         <Card>
           <CardContent className="flex items-center justify-between p-5">
             <div>
-              <p className="text-sm text-muted-foreground">Total Categories</p>
-              <p className="mt-2 text-2xl font-bold">{categories.length}</p>
+              <p className="text-sm text-muted-foreground">
+                Total Categories
+              </p>
+              <p className="mt-2 text-2xl font-bold">
+                {categories.length}
+              </p>
             </div>
             <FolderOpen className="h-8 w-8 text-emerald-600" />
           </CardContent>
@@ -274,7 +308,9 @@ useEffect(() => {
 
         <Card>
           <CardContent className="p-5">
-            <p className="text-sm text-muted-foreground">Active Categories</p>
+            <p className="text-sm text-muted-foreground">
+              Active Categories
+            </p>
             <p className="mt-2 text-2xl font-bold text-emerald-600">
               {activeCount}
             </p>
@@ -283,7 +319,9 @@ useEffect(() => {
 
         <Card>
           <CardContent className="p-5">
-            <p className="text-sm text-muted-foreground">Inactive Categories</p>
+            <p className="text-sm text-muted-foreground">
+              Inactive Categories
+            </p>
             <p className="mt-2 text-2xl font-bold text-orange-600">
               {inactiveCount}
             </p>
@@ -305,7 +343,9 @@ useEffect(() => {
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) =>
+                  setSearch(event.target.value)
+                }
                 placeholder="Search categories..."
                 className="pl-9"
               />
@@ -321,27 +361,34 @@ useEffect(() => {
           ) : filteredCategories.length === 0 ? (
             <div className="py-12 text-center">
               <FolderOpen className="mx-auto h-10 w-10 text-muted-foreground" />
-              <p className="mt-3 font-medium">No categories found</p>
+              <p className="mt-3 font-medium">
+                No categories found
+              </p>
               <p className="mt-1 text-sm text-muted-foreground">
                 Try another search or create a new category.
               </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[750px] text-sm">
+              <table className="w-full min-w-187.5 text-sm">
                 <thead>
                   <tr className="border-b text-left text-muted-foreground">
                     <th className="px-3 py-3">Category</th>
                     <th className="px-3 py-3">Slug</th>
                     <th className="px-3 py-3">Sort Order</th>
                     <th className="px-3 py-3">Status</th>
-                    <th className="px-3 py-3 text-right">Actions</th>
+                    <th className="px-3 py-3 text-right">
+                      Actions
+                    </th>
                   </tr>
                 </thead>
 
                 <tbody>
                   {filteredCategories.map((category) => (
-                    <tr key={category._id} className="border-b last:border-0">
+                    <tr
+                      key={category._id}
+                      className="border-b last:border-0"
+                    >
                       <td className="px-3 py-4">
                         <div className="flex items-center gap-3">
                           <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
@@ -356,9 +403,12 @@ useEffect(() => {
                               <ImageIcon className="h-5 w-5" />
                             )}
                           </div>
+
                           <div>
-                            <p className="font-semibold">{category.name}</p>
-                            <p className="max-w-[220px] truncate text-xs text-muted-foreground">
+                            <p className="font-semibold">
+                              {category.name}
+                            </p>
+                            <p className="max-w-55 truncate text-xs text-muted-foreground">
                               {category.description}
                             </p>
                           </div>
@@ -369,18 +419,26 @@ useEffect(() => {
                         {category.slug}
                       </td>
 
-                      <td className="px-3 py-4">{category.sortOrder}</td>
+                      <td className="px-3 py-4">
+                        {category.sortOrder}
+                      </td>
 
                       <td className="px-3 py-4">
                         <Badge
-                          variant={category.isActive ? "default" : "secondary"}
+                          variant={
+                            category.isActive
+                              ? "default"
+                              : "secondary"
+                          }
                           className={
                             category.isActive
                               ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-100"
                               : ""
                           }
                         >
-                          {category.isActive ? "Active" : "Inactive"}
+                          {category.isActive
+                            ? "Active"
+                            : "Inactive"}
                         </Badge>
                       </td>
 
@@ -389,7 +447,9 @@ useEffect(() => {
                           <Button
                             size="icon"
                             variant="outline"
-                            onClick={() => openEditDialog(category)}
+                            onClick={() =>
+                              openEditDialog(category)
+                            }
                             title="Edit category"
                           >
                             <Pencil className="h-4 w-4" />
@@ -398,9 +458,14 @@ useEffect(() => {
                           <Button
                             size="icon"
                             variant="outline"
-                            onClick={() => handleDeactivate(category)}
-                            title={category.isActive ? "Deactivate" : "Activate"}
-                            disabled={!category.isActive}
+                            onClick={() =>
+                              handleDeactivate(category)
+                            }
+                            title={
+                              category.isActive
+                                ? "Deactivate"
+                                : "Activate"
+                            }
                           >
                             <Power className="h-4 w-4" />
                           </Button>
@@ -415,18 +480,26 @@ useEffect(() => {
         </CardContent>
       </Card>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+      >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
-              {editingCategory ? "Edit Category" : "Create New Category"}
+              {editingCategory
+                ? "Edit Category"
+                : "Create New Category"}
             </DialogTitle>
             <DialogDescription>
               Enter the category information below.
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form
+            onSubmit={handleSubmit}
+            className="space-y-4"
+          >
             {error && (
               <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
                 {error}
@@ -434,36 +507,51 @@ useEffect(() => {
             )}
 
             <div className="space-y-2">
-              <label className="text-sm font-medium">Category Name</label>
+              <label className="text-sm font-medium">
+                Category Name
+              </label>
               <Input
                 required
                 value={form.name}
                 onChange={(event) =>
-                  setForm({ ...form, name: event.target.value })
+                  setForm({
+                    ...form,
+                    name: event.target.value,
+                  })
                 }
                 placeholder="e.g. Fresh Fruits"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium">Slug</label>
+              <label className="text-sm font-medium">
+                Slug
+              </label>
               <Input
                 required
                 value={form.slug}
                 onChange={(event) =>
-                  setForm({ ...form, slug: event.target.value })
+                  setForm({
+                    ...form,
+                    slug: event.target.value,
+                  })
                 }
                 placeholder="e.g. fresh-fruits"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium">Description</label>
+              <label className="text-sm font-medium">
+                Description
+              </label>
               <Textarea
                 required
                 value={form.description}
                 onChange={(event) =>
-                  setForm({ ...form, description: event.target.value })
+                  setForm({
+                    ...form,
+                    description: event.target.value,
+                  })
                 }
                 placeholder="Describe this category..."
                 rows={3}
@@ -471,20 +559,27 @@ useEffect(() => {
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium">Image URL</label>
+              <label className="text-sm font-medium">
+                Image URL
+              </label>
               <Input
                 required
                 type="url"
                 value={form.image}
                 onChange={(event) =>
-                  setForm({ ...form, image: event.target.value })
+                  setForm({
+                    ...form,
+                    image: event.target.value,
+                  })
                 }
                 placeholder="https://example.com/category.jpg"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-sm font-medium">Sort Order</label>
+              <label className="text-sm font-medium">
+                Sort Order
+              </label>
               <Input
                 type="number"
                 min={0}
@@ -513,8 +608,12 @@ useEffect(() => {
                 disabled={saving}
                 className="bg-emerald-600 hover:bg-emerald-700"
               >
-                {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {editingCategory ? "Save Changes" : "Create Category"}
+                {saving && (
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                )}
+                {editingCategory
+                  ? "Save Changes"
+                  : "Create Category"}
               </Button>
             </DialogFooter>
           </form>

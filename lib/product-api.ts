@@ -27,40 +27,29 @@ export interface ProductsResponse {
   data: Product[];
   pagination: ProductPagination;
 }
+type ProductUpdateInput = {
+  name?: string;
+  slug?: string;
+  description?: string;
+  image?: string;
+  categoryId?: string;
+  storeId?: string;
+  price?: number;
+  discountPrice?: number | null;
+  unit?: string;
+  stock?: number;
+  isActive?: boolean;
+  isFeatured?: boolean;
+};
 
-// Featured Products
-export async function getFeaturedProducts(): Promise<Product[]> {
-  try {
-    if (!API_URL) {
-      throw new Error("NEXT_PUBLIC_API_URL is not configured");
-    }
-
-    const response = await fetch(
-      `${API_URL}/api/products/featured`,
-      { cache: "no-store" }
-    );
-
-    if (!response.ok) {
-      throw new Error(`Featured API Error: ${response.status}`);
-    }
-
-    const result: FeaturedProductsResponse = await response.json();
-
-    return result.data ?? [];
-  } catch (error) {
-    console.error("Featured Products Error:", error);
-    return [];
-  }
+interface ProductMutationResponse {
+  success: boolean;
+  message: string;
+  data?: unknown;
 }
 
-// All Products with Pagination and Filters
-export async function getAllProducts(
-  params: ProductQueryParams = {}
-): Promise<ProductsResponse> {
-  if (!API_URL) {
-    throw new Error("NEXT_PUBLIC_API_URL is not configured");
-  }
-
+// Build Product Query
+function buildProductQuery(params: ProductQueryParams = {}) {
   const query = new URLSearchParams();
 
   query.set("page", String(params.page ?? 1));
@@ -88,17 +77,50 @@ export async function getAllProducts(
 
   query.set("sortBy", params.sortBy ?? "newest");
 
-  const apiUrl = `${API_URL}/api/products?${query.toString()}`;
+  return query.toString();
+}
 
-  const response = await fetch(apiUrl, {
+// Featured Products
+export async function getFeaturedProducts(): Promise<Product[]> {
+  try {
+    if (!API_URL) {
+      throw new Error("NEXT_PUBLIC_API_URL is not configured");
+    }
+
+    const response = await fetch(`${API_URL}/api/products/featured`, {
+      cache: "no-store",
+    });
+
+    if (!response.ok) {
+      throw new Error(`Featured API Error: ${response.status}`);
+    }
+
+    const result: FeaturedProductsResponse = await response.json();
+
+    return result.data ?? [];
+  } catch (error) {
+    console.error("Featured Products Error:", error);
+    return [];
+  }
+}
+
+// Public: Active Products Only
+export async function getAllProducts(
+  params: ProductQueryParams = {}
+): Promise<ProductsResponse> {
+  if (!API_URL) {
+    throw new Error("NEXT_PUBLIC_API_URL is not configured");
+  }
+
+  const query = buildProductQuery(params);
+
+  const response = await fetch(`${API_URL}/api/products?${query}`, {
     cache: "no-store",
   });
 
   const result = await response.json();
 
   if (!response.ok || !result.success) {
-    console.error("Products API Error:", result);
-
     throw new Error(
       result.message || `Products API failed with status ${response.status}`
     );
@@ -111,6 +133,127 @@ export async function getAllProducts(
   return result as ProductsResponse;
 }
 
+// Admin: All Products Including Inactive
+export async function getAdminProducts(
+  params: ProductQueryParams = {}
+): Promise<ProductsResponse> {
+  if (!API_URL) {
+    throw new Error("NEXT_PUBLIC_API_URL is not configured");
+  }
+
+  const query = buildProductQuery(params);
+
+  const response = await fetch(
+    `${API_URL}/api/products/admin/all?${query}`,
+    {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(
+      result.message || `Admin Products API failed with status ${response.status}`
+    );
+  }
+
+  if (!Array.isArray(result.data) || !result.pagination) {
+    throw new Error("Invalid Admin Products API response structure");
+  }
+
+  return result as ProductsResponse;
+}
+
+// Update Product Information
+export async function updateProduct(
+  productId: string,
+  data: ProductUpdateInput
+): Promise<ProductMutationResponse> {
+  if (!API_URL) {
+    throw new Error("NEXT_PUBLIC_API_URL is not configured");
+  }
+
+  const response = await fetch(`${API_URL}/api/products/${productId}`, {
+    method: "PATCH",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(data),
+  });
+
+  const result: ProductMutationResponse = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "Failed to update product");
+  }
+
+  return result;
+}
+
+// Activate / Deactivate Product
+export async function updateProductStatus(
+  productId: string,
+  isActive: boolean
+): Promise<ProductMutationResponse> {
+  if (!API_URL) {
+    throw new Error("NEXT_PUBLIC_API_URL is not configured");
+  }
+
+  const response = await fetch(
+    `${API_URL}/api/products/${productId}/status`,
+    {
+      method: "PATCH",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ isActive }),
+    }
+  );
+
+  const result: ProductMutationResponse = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "Failed to update product status");
+  }
+
+  return result;
+}
+
+// Enable / Disable Featured Product
+export async function updateProductFeatured(
+  productId: string,
+  isFeatured: boolean
+): Promise<ProductMutationResponse> {
+  if (!API_URL) {
+    throw new Error("NEXT_PUBLIC_API_URL is not configured");
+  }
+
+  const response = await fetch(
+    `${API_URL}/api/products/${productId}/featured`,
+    {
+      method: "PATCH",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ isFeatured }),
+    }
+  );
+
+  const result: ProductMutationResponse = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "Failed to update featured status");
+  }
+
+  return result;
+}
+
 // Single Product Details
 export async function getProductBySlug(
   slug: string
@@ -121,7 +264,10 @@ export async function getProductBySlug(
 
   const response = await fetch(
     `${API_URL}/api/products/slug/${encodeURIComponent(slug)}`,
-    { cache: "no-store" }
+    {
+      cache: "no-store",
+      credentials: "include",
+    }
   );
 
   const result = await response.json();

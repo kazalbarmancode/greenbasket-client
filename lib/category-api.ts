@@ -81,3 +81,9 @@ export const deactivateCategory = (categoryId: string) =>
   categoryRequest<{ message: string }>(`/${categoryId}/deactivate`, {
     method: "PATCH",
   });
+
+// Activate category
+export const activateCategory = (categoryId: string) =>
+  categoryRequest<{ message: string }>(`/${categoryId}/activate`, {
+    method: "PATCH",
+  });

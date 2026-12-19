@@ -33,14 +33,14 @@ interface SessionUser {
 }
 
 const dashboardMenus: Record<UserRole, MenuItem[]> = {
-  admin: [
-    { title: "Users", href: "/dashboard/users", icon: Users },
-    { title: "Stores", href: "/dashboard/stores", icon: Store },
-    { title: "Categories", href: "/dashboard/categories", icon: Tags },
-    { title: "Products", href: "/dashboard/products", icon: Package },
-    { title: "Orders", href: "/dashboard/orders", icon: ClipboardList },
-    { title: "Payments", href: "/dashboard/payments", icon: CreditCard },
-  ],
+ admin: [
+  { title: "Users", href: "/dashboard/admin/users", icon: Users },
+  { title: "Stores", href: "/dashboard/admin/stores", icon: Store },
+  { title: "Categories", href: "/dashboard/admin/categories", icon: Tags },
+  { title: "Products", href: "/dashboard/admin/products", icon: Package },
+  { title: "Orders", href: "/dashboard/admin/orders", icon: ClipboardList },
+  { title: "Payments", href: "/dashboard/admin/payments", icon: CreditCard },
+],
 
   store_manager: [
     { title: "My Store", href: "/dashboard/store", icon: Store },
