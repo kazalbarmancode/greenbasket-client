@@ -6,19 +6,28 @@ import {
   Minus,
   Plus,
   ShoppingCart,
+  Loader2,
 } from "lucide-react";
+
 import type { Product } from "@/types/product";
+import { useRouter } from "next/navigation";
 
 interface Props {
   product: Product;
 }
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL;
+
 export default function AddToCartSection({ product }: Props) {
   const [quantity, setQuantity] = useState(1);
   const [message, setMessage] = useState("");
+  const [error, setError] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const router = useRouter();
 
   const hasDiscount =
     product.discountPrice !== null &&
+    product.discountPrice !== undefined &&
     product.discountPrice < product.price;
 
   const unitPrice = hasDiscount
@@ -26,50 +35,69 @@ export default function AddToCartSection({ product }: Props) {
     : product.price;
 
   const totalPrice = unitPrice * quantity;
+
   const savings = hasDiscount
     ? (product.price - unitPrice) * quantity
     : 0;
 
-  const handleAddToCart = () => {
-    const existingCart = JSON.parse(
-      localStorage.getItem("greenbasket-cart") || "[]"
-    );
-
-    const existingProduct = existingCart.find(
-      (item: { _id: string }) => item._id === product._id
-    );
-
-    const currentQuantity = existingProduct
-      ? existingProduct.quantity
-      : 0;
-
-    if (currentQuantity + quantity > product.stock) {
-      setMessage("Sorry! Not enough stock available.");
+  const handleAddToCart = async () => {
+    if (!API_URL) {
+      setError(true);
+      setMessage("API URL is not configured.");
       return;
     }
 
-    if (existingProduct) {
-      existingProduct.quantity += quantity;
-    } else {
-      existingCart.push({
-        ...product,
-        quantity,
+    setLoading(true);
+    setMessage("");
+    setError(false);
+
+    try {
+      const response = await fetch(`${API_URL}/api/cart/add`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include",
+        body: JSON.stringify({
+          productId: product._id,
+          quantity,
+        }),
       });
+
+      const result = await response.json();
+
+      if (response.status === 401) {
+        const callbackURL = `/shop/${product.slug}`;
+
+       router.push(
+  `/sign-in?callbackURL=${encodeURIComponent(callbackURL)}`
+);
+        return;
+      }
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Failed to add product");
+      }
+
+      setMessage("Product added to cart successfully!");
+
+      // Notify Navbar and other cart components
+      window.dispatchEvent(new Event("cart-updated"));
+    } catch (err) {
+      setError(true);
+
+      setMessage(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong. Please try again."
+      );
+    } finally {
+      setLoading(false);
     }
-
-    localStorage.setItem(
-      "greenbasket-cart",
-      JSON.stringify(existingCart)
-    );
-
-    window.dispatchEvent(new Event("cart-updated"));
-
-    setMessage("Product added to cart successfully!");
   };
 
   return (
     <div className="mt-8 space-y-5">
-
       {/* Quantity Selector */}
       <div>
         <p className="mb-3 text-sm font-semibold text-slate-700">
@@ -84,7 +112,7 @@ export default function AddToCartSection({ product }: Props) {
                 setQuantity((prev) => Math.max(1, prev - 1));
                 setMessage("");
               }}
-              disabled={quantity <= 1}
+              disabled={quantity <= 1 || loading}
               className="p-3 hover:bg-slate-100 disabled:opacity-40"
             >
               <Minus size={17} />
@@ -102,7 +130,7 @@ export default function AddToCartSection({ product }: Props) {
                 );
                 setMessage("");
               }}
-              disabled={quantity >= product.stock}
+              disabled={quantity >= product.stock || loading}
               className="p-3 hover:bg-slate-100 disabled:opacity-40"
             >
               <Plus size={17} />
@@ -153,15 +181,32 @@ export default function AddToCartSection({ product }: Props) {
       <button
         type="button"
         onClick={handleAddToCart}
-        disabled={!product.availability || product.stock <= 0}
+        disabled={
+          !product.availability ||
+          product.stock <= 0 ||
+          loading
+        }
         className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-4 font-semibold text-white transition-all hover:bg-emerald-700 hover:shadow-lg disabled:cursor-not-allowed disabled:bg-slate-300"
       >
-        <ShoppingCart size={19} />
-        Add to Cart
+        {loading ? (
+          <>
+            <Loader2 size={19} className="animate-spin" />
+            Adding...
+          </>
+        ) : (
+          <>
+            <ShoppingCart size={19} />
+            Add to Cart
+          </>
+        )}
       </button>
 
       {message && (
-        <p className="text-center text-sm font-medium text-emerald-600">
+        <p
+          className={`text-center text-sm font-medium ${
+            error ? "text-red-600" : "text-emerald-600"
+          }`}
+        >
           {message}
         </p>
       )}
