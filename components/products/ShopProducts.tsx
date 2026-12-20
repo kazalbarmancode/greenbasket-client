@@ -18,6 +18,10 @@ type Category = {
   isActive: boolean;
 };
 
+type WishlistItem = {
+  productId: string;
+};
+
 const INITIAL_PAGINATION = {
   total: 0,
   page: 1,
@@ -29,7 +33,7 @@ export default function ShopProducts() {
   // Products
   const [products, setProducts] = useState<Product[]>([]);
 
-  // Dynamic Categories
+  // Categories
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoryLoading, setCategoryLoading] = useState(true);
   const [categoryError, setCategoryError] = useState("");
@@ -55,6 +59,12 @@ export default function ShopProducts() {
   const [error, setError] = useState("");
   const [retryKey, setRetryKey] = useState(0);
 
+  // Wishlist
+  const [wishlistIds, setWishlistIds] = useState<string[]>([]);
+  const [wishlistLoadingId, setWishlistLoadingId] = useState("");
+  const [wishlistMessage, setWishlistMessage] = useState("");
+  const [wishlistError, setWishlistError] = useState("");
+
   // Filter Key
   const filterKey = JSON.stringify({
     search,
@@ -68,14 +78,11 @@ export default function ShopProducts() {
   const currentPage =
     pageState.filterKey === filterKey ? pageState.page : 1;
 
-  // Fetch Dynamic Categories
+  // Fetch Categories
   useEffect(() => {
     let active = true;
 
     const fetchCategories = async () => {
-      setCategoryLoading(true);
-      setCategoryError("");
-
       try {
         if (!API_URL) {
           throw new Error("API URL is not configured.");
@@ -100,6 +107,7 @@ export default function ShopProducts() {
 
         if (active) {
           setCategories(result.data);
+          setCategoryError("");
         }
       } catch (err) {
         if (!active) return;
@@ -118,7 +126,7 @@ export default function ShopProducts() {
       }
     };
 
-    fetchCategories();
+    void fetchCategories();
 
     return () => {
       active = false;
@@ -180,7 +188,7 @@ export default function ShopProducts() {
     };
 
     const timer = setTimeout(
-      fetchProducts,
+      () => void fetchProducts(),
       search.trim() ? 350 : 0
     );
 
@@ -198,6 +206,102 @@ export default function ShopProducts() {
     sortBy,
     retryKey,
   ]);
+// Fetch Wishlist
+useEffect(() => {
+  let active = true;
+
+  const loadWishlist = async () => {
+    if (!API_URL) return;
+
+    try {
+      const response = await fetch(`${API_URL}/api/wishlist`, {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
+
+      const result = await response.json();
+
+      if (!active || !response.ok || !result.success) {
+        return;
+      }
+
+      const items: WishlistItem[] = result.data?.items || [];
+
+      setWishlistIds(
+        items.map((item) => String(item.productId))
+      );
+    } catch (error) {
+      console.error("Wishlist Fetch Error:", error);
+    }
+  };
+
+  void loadWishlist();
+
+  return () => {
+    active = false;
+  };
+}, []);
+  // Toggle Wishlist
+  const handleToggleWishlist = async (productId: string) => {
+    if (!API_URL || wishlistLoadingId) return;
+
+    setWishlistLoadingId(productId);
+    setWishlistMessage("");
+    setWishlistError("");
+
+    const alreadyAdded = wishlistIds.includes(productId);
+
+    try {
+      const response = await fetch(
+        alreadyAdded
+          ? `${API_URL}/api/wishlist/remove/${productId}`
+          : `${API_URL}/api/wishlist/add`,
+        {
+          method: alreadyAdded ? "DELETE" : "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          ...(alreadyAdded
+            ? {}
+            : {
+                body: JSON.stringify({ productId }),
+              }),
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "Wishlist update failed."
+        );
+      }
+
+      setWishlistIds((previous) =>
+        alreadyAdded
+          ? previous.filter((id) => id !== productId)
+          : [...previous, productId]
+      );
+
+      setWishlistMessage(
+        alreadyAdded
+          ? "Removed from Wishlist successfully."
+          : "Added to Wishlist successfully."
+      );
+    } catch (err) {
+      console.error("Wishlist Update Error:", err);
+
+      setWishlistError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong."
+      );
+    } finally {
+      setWishlistLoadingId("");
+    }
+  };
 
   // Change Page
   const changePage = (page: number) => {
@@ -216,10 +320,6 @@ export default function ShopProducts() {
 
   // Retry Categories
   const handleCategoryRetry = () => {
-    setCategoryError("");
-    setCategoryLoading(true);
-
-    // Re-fetch through retry state is handled below
     window.location.reload();
   };
 
@@ -275,7 +375,7 @@ export default function ShopProducts() {
         </div>
 
         <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {/* Dynamic Category */}
+          {/* Category */}
           <div>
             <label className="mb-2 block text-sm font-medium text-slate-700">
               Category
@@ -303,6 +403,7 @@ export default function ShopProducts() {
             {categoryError && (
               <div className="mt-2 text-xs text-red-500">
                 {categoryError}
+
                 <button
                   type="button"
                   onClick={handleCategoryRetry}
@@ -378,6 +479,19 @@ export default function ShopProducts() {
         </label>
       </div>
 
+      {/* Wishlist Message */}
+      {wishlistMessage && (
+        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          {wishlistMessage}
+        </div>
+      )}
+
+      {wishlistError && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
+          {wishlistError}
+        </div>
+      )}
+
       {/* Results Header */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-bold text-slate-900">
@@ -414,6 +528,13 @@ export default function ShopProducts() {
               <ProductCard
                 key={product._id}
                 product={product}
+                isWishlisted={wishlistIds.includes(
+                  String(product._id)
+                )}
+                wishlistLoading={
+                  wishlistLoadingId === String(product._id)
+                }
+                onToggleWishlist={handleToggleWishlist}
               />
             ))}
           </div>

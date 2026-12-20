@@ -1,14 +1,25 @@
 
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
+import { Heart, Loader2 } from "lucide-react";
 
 import type { Product } from "@/types/product";
 
 interface ProductCardProps {
   product: Product;
+  isWishlisted?: boolean;
+  wishlistLoading?: boolean;
+  onToggleWishlist?: (productId: string) => void;
 }
 
-export default function ProductCard({ product }: ProductCardProps) {
+export default function ProductCard({
+  product,
+  isWishlisted = false,
+  wishlistLoading = false,
+  onToggleWishlist,
+}: ProductCardProps) {
   const hasDiscount =
     product.discountPrice !== null &&
     product.discountPrice < product.price;
@@ -32,14 +43,39 @@ export default function ProductCard({ product }: ProductCardProps) {
           />
         </Link>
 
+        {/* Wishlist Button */}
+        <button
+          type="button"
+          onClick={() => onToggleWishlist?.(String(product._id))}
+          disabled={wishlistLoading || !onToggleWishlist}
+          aria-label={
+            isWishlisted ? "Remove from wishlist" : "Add to wishlist"
+          }
+          aria-pressed={isWishlisted}
+          title={isWishlisted ? "Remove from Wishlist" : "Add to Wishlist"}
+          className="absolute left-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-white shadow-md transition hover:scale-110 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {wishlistLoading ? (
+            <Loader2 className="h-5 w-5 animate-spin text-emerald-600" />
+          ) : (
+            <Heart
+              className={`h-5 w-5 transition-colors ${
+                isWishlisted
+                  ? "fill-red-500 text-red-500"
+                  : "text-slate-600 hover:text-red-500"
+              }`}
+            />
+          )}
+        </button>
+
         {hasDiscount && (
-          <span className="absolute left-3 top-3 rounded-full bg-red-500 px-3 py-1 text-xs font-bold text-white">
+          <span className="absolute right-3 top-3 rounded-full bg-red-500 px-3 py-1 text-xs font-bold text-white">
             {discountPercentage}% OFF
           </span>
         )}
 
         <span
-          className={`absolute right-3 top-3 rounded-full px-3 py-1 text-xs font-semibold ${
+          className={`absolute bottom-3 right-3 rounded-full px-3 py-1 text-xs font-semibold ${
             product.availability
               ? "bg-emerald-100 text-emerald-700"
               : "bg-red-100 text-red-600"
@@ -66,9 +102,7 @@ export default function ProductCard({ product }: ProductCardProps) {
           </h3>
         </Link>
 
-        <p className="mt-1 text-sm text-slate-500">
-          {product.unit}
-        </p>
+        <p className="mt-1 text-sm text-slate-500">{product.unit}</p>
 
         <div className="mt-3 flex items-center gap-2">
           <span className="text-lg font-bold text-slate-900">
@@ -89,11 +123,11 @@ export default function ProductCard({ product }: ProductCardProps) {
         </p>
 
         <Link
-  href={`/shop/${product.slug}`}
-  className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-emerald-700 hover:shadow-lg"
->
-  View Details
-</Link>
+          href={`/shop/${product.slug}`}
+          className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-semibold text-white transition-all duration-300 hover:bg-emerald-700 hover:shadow-lg"
+        >
+          View Details
+        </Link>
       </div>
     </div>
   );
