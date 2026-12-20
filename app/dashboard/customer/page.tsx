@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 
@@ -42,6 +42,19 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 
+// Fetch customer dashboard data
+const fetchCustomerDashboardData = async () => {
+  const [orderData, orderCount] = await Promise.all([
+    getMyOrders(),
+    getMyOrderCount(),
+  ]);
+
+  return {
+    orders: orderData,
+    totalOrders: orderCount,
+  };
+};
+
 export default function CustomerDashboardPage() {
   const router = useRouter();
 
@@ -54,18 +67,23 @@ export default function CustomerDashboardPage() {
 
   const user = session?.user;
 
-  const role = (
-    user as typeof user & {
-      role?: string;
-    }
-  )?.role || "customer";
+  const role =
+    (
+      user as
+        | (typeof user & {
+            role?: string;
+          })
+        | undefined
+    )?.role || "customer";
 
   // Authentication and role protection
   useEffect(() => {
     if (isPending) return;
 
     if (!session) {
-      router.replace("/sign-in?callbackURL=/dashboard/customer");
+      router.replace(
+        "/sign-in?callbackURL=/dashboard/customer"
+      );
       return;
     }
 
@@ -76,34 +94,31 @@ export default function CustomerDashboardPage() {
     }
   }, [isPending, session, role, router]);
 
-  // Fetch customer orders
+  // Initial customer orders fetch
   useEffect(() => {
-    if (isPending || !session || role !== "customer") return;
+    if (isPending || !session || role !== "customer") {
+      return;
+    }
 
     let isMounted = true;
 
-    const fetchOrders = async () => {
+    const loadOrders = async () => {
       try {
-        setOrdersLoading(true);
+        const data = await fetchCustomerDashboardData();
+
+        if (!isMounted) return;
+
+        setOrders(data.orders);
+        setTotalOrders(data.totalOrders);
         setOrdersError("");
-
-        const [orderData, orderCount] = await Promise.all([
-          getMyOrders(),
-          getMyOrderCount(),
-        ]);
-
-        if (isMounted) {
-          setOrders(orderData);
-          setTotalOrders(orderCount);
-        }
       } catch (error) {
-        if (isMounted) {
-          setOrdersError(
-            error instanceof Error
-              ? error.message
-              : "Failed to load orders."
-          );
-        }
+        if (!isMounted) return;
+
+        setOrdersError(
+          error instanceof Error
+            ? error.message
+            : "Failed to load orders."
+        );
       } finally {
         if (isMounted) {
           setOrdersLoading(false);
@@ -111,13 +126,35 @@ export default function CustomerDashboardPage() {
       }
     };
 
-    void fetchOrders();
+    void loadOrders();
 
     return () => {
       isMounted = false;
     };
   }, [isPending, session, role]);
 
+  // Retry loading orders
+  const handleRetry = useCallback(async () => {
+    try {
+      setOrdersLoading(true);
+      setOrdersError("");
+
+      const data = await fetchCustomerDashboardData();
+
+      setOrders(data.orders);
+      setTotalOrders(data.totalOrders);
+    } catch (error) {
+      setOrdersError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load orders."
+      );
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, []);
+
+  // Loading and authentication state
   if (isPending || !session || role !== "customer") {
     return (
       <div className="flex min-h-[70vh] items-center justify-center">
@@ -131,15 +168,17 @@ export default function CustomerDashboardPage() {
     );
   }
 
-  const firstLetter = user?.name?.charAt(0).toUpperCase() || "U";
+  const firstLetter =
+    user?.name?.charAt(0).toUpperCase() || "U";
 
+  // Dashboard statistics
   const stats = [
     {
       title: "Total Orders",
       value: ordersLoading ? "..." : String(totalOrders),
       description: "Your total orders",
       icon: ShoppingBag,
-      href: "/dashboard/orders",
+      href: "/dashboard/customer/my-orders",
     },
     {
       title: "Wishlist",
@@ -161,6 +200,33 @@ export default function CustomerDashboardPage() {
       description: "Completed payments",
       icon: CreditCard,
       href: "/dashboard/payments",
+    },
+  ];
+
+  const quickActions = [
+    {
+      title: "My Orders",
+      description: "View and track your orders",
+      icon: Package,
+      href: "/dashboard/customer/my-orders",
+    },
+    {
+      title: "My Wishlist",
+      description: "View your saved products",
+      icon: Heart,
+      href: "/dashboard/wishlist",
+    },
+    {
+      title: "Shopping Cart",
+      description: "Manage your cart items",
+      icon: ShoppingCart,
+      href: "/cart",
+    },
+    {
+      title: "My Profile",
+      description: "Manage your account",
+      icon: User,
+      href: "/dashboard/customer/profile",
     },
   ];
 
@@ -210,11 +276,10 @@ export default function CustomerDashboardPage() {
 
               <Button
                 className="mt-5 bg-white text-green-700 hover:bg-green-50"
+                onClick={() => router.push("/shop")}
               >
-                <Link href="/shop">
-                  Start Shopping
-                  <ArrowUpRight className="ml-2 h-4 w-4" />
-                </Link>
+                Start Shopping
+                <ArrowUpRight className="ml-2 h-4 w-4" />
               </Button>
             </div>
 
@@ -238,7 +303,11 @@ export default function CustomerDashboardPage() {
               const Icon = stat.icon;
 
               return (
-                <Link key={stat.title} href={stat.href} className="group">
+                <Link
+                  key={stat.title}
+                  href={stat.href}
+                  className="group"
+                >
                   <Card className="h-full transition-all duration-300 hover:-translate-y-1 hover:border-green-500/50 hover:shadow-md">
                     <CardContent className="flex items-center justify-between p-5">
                       <div>
@@ -276,32 +345,7 @@ export default function CustomerDashboardPage() {
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              {
-                title: "My Orders",
-                description: "View and track your orders",
-                icon: Package,
-                href: "/dashboard/orders",
-              },
-              {
-                title: "My Wishlist",
-                description: "View your saved products",
-                icon: Heart,
-                href: "/dashboard/wishlist",
-              },
-              {
-                title: "Shopping Cart",
-                description: "Manage your cart items",
-                icon: ShoppingCart,
-                href: "/cart",
-              },
-              {
-                title: "My Profile",
-                description: "Manage your account",
-                icon: User,
-                href: "/dashboard/profile",
-              },
-            ].map((action) => {
+            {quickActions.map((action) => {
               const Icon = action.icon;
 
               return (
@@ -346,11 +390,15 @@ export default function CustomerDashboardPage() {
                 </CardDescription>
               </div>
 
-              <Button variant="outline" size="sm">
-                <Link href="/dashboard/orders">
-                  View All
-                  <ArrowUpRight className="ml-2 h-4 w-4" />
-                </Link>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  router.push("/dashboard/customer/my-orders")
+                }
+              >
+                View All
+                <ArrowUpRight className="ml-2 h-4 w-4" />
               </Button>
             </CardHeader>
 
@@ -365,12 +413,15 @@ export default function CustomerDashboardPage() {
               ) : ordersError ? (
                 <div className="flex flex-col items-center gap-3 py-8 text-center">
                   <AlertCircle className="h-8 w-8 text-red-500" />
-                  <p className="text-sm text-red-500">{ordersError}</p>
+
+                  <p className="text-sm text-red-500">
+                    {ordersError}
+                  </p>
 
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => window.location.reload()}
+                    onClick={handleRetry}
                   >
                     <RefreshCw className="mr-2 h-4 w-4" />
                     Try Again
@@ -382,7 +433,9 @@ export default function CustomerDashboardPage() {
                     <ShoppingBag className="h-8 w-8 text-muted-foreground" />
                   </div>
 
-                  <h3 className="mt-4 font-semibold">No orders yet</h3>
+                  <h3 className="mt-4 font-semibold">
+                    No orders yet
+                  </h3>
 
                   <p className="mt-1 max-w-sm text-sm text-muted-foreground">
                     You have not placed any orders yet. Start shopping
@@ -391,8 +444,9 @@ export default function CustomerDashboardPage() {
 
                   <Button
                     className="mt-5 bg-green-600 hover:bg-green-700"
+                    onClick={() => router.push("/shop")}
                   >
-                    <Link href="/shop">Explore Products</Link>
+                    Explore Products
                   </Button>
                 </div>
               ) : (
@@ -408,7 +462,9 @@ export default function CustomerDashboardPage() {
                         </p>
 
                         <p className="mt-1 text-xs text-muted-foreground">
-                          {new Date(order.createdAt).toLocaleDateString()}
+                          {new Date(
+                            order.createdAt
+                          ).toLocaleDateString("en-BD")}
                         </p>
                       </div>
 
@@ -418,17 +474,26 @@ export default function CustomerDashboardPage() {
                             ৳{order.totalAmount.toLocaleString()}
                           </p>
 
-                          <Badge variant="outline" className="mt-1 capitalize">
+                          <Badge
+                            variant="outline"
+                            className="mt-1 capitalize"
+                          >
                             {order.orderStatus.replaceAll("_", " ")}
                           </Badge>
                         </div>
 
-                        <Link
-                          href="/dashboard/orders"
-                          className="text-sm font-medium text-green-700 hover:underline"
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() =>
+                            router.push(
+                              `/dashboard/customer/my-orders/${order._id}`
+                            )
+                          }
                         >
                           Details
-                        </Link>
+                          <ArrowUpRight className="ml-1 h-4 w-4" />
+                        </Button>
                       </div>
                     </div>
                   ))}
@@ -473,7 +538,9 @@ export default function CustomerDashboardPage() {
                 <div className="flex items-center gap-3">
                   <User className="h-5 w-5 text-muted-foreground" />
                   <div>
-                    <p className="text-xs text-muted-foreground">Full Name</p>
+                    <p className="text-xs text-muted-foreground">
+                      Full Name
+                    </p>
                     <p className="text-sm font-medium">
                       {user?.name || "Not provided"}
                     </p>
@@ -486,7 +553,9 @@ export default function CustomerDashboardPage() {
                     <p className="text-xs text-muted-foreground">
                       Email Address
                     </p>
-                    <p className="text-sm font-medium">{user?.email}</p>
+                    <p className="text-sm font-medium">
+                      {user?.email}
+                    </p>
                   </div>
                 </div>
 
@@ -508,14 +577,21 @@ export default function CustomerDashboardPage() {
                     <p className="text-xs text-muted-foreground">
                       Account Type
                     </p>
-                    <p className="text-sm font-medium">Customer</p>
+                    <p className="text-sm font-medium">
+                      Customer
+                    </p>
                   </div>
                 </div>
               </div>
 
               <div className="pt-2">
-                <Button  variant="outline">
-                  <Link href="/dashboard/profile">Edit Profile</Link>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    router.push("/dashboard/customer/profile")
+                  }
+                >
+                  Edit Profile
                 </Button>
               </div>
             </CardContent>

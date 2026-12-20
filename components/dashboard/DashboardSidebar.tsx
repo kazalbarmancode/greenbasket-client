@@ -16,7 +16,8 @@ import {
   Heart,
   UserRound,
   Truck,
-  BarChart3,} from "lucide-react"
+  BarChart3,
+} from "lucide-react"
 
 import type { LucideIcon } from "lucide-react"
 
@@ -33,14 +34,14 @@ interface SessionUser {
 }
 
 const dashboardMenus: Record<UserRole, MenuItem[]> = {
- admin: [
-  { title: "Users", href: "/dashboard/admin/users", icon: Users },
-  { title: "Stores", href: "/dashboard/admin/stores", icon: Store },
-  { title: "Categories", href: "/dashboard/admin/categories", icon: Tags },
-  { title: "Products", href: "/dashboard/admin/products", icon: Package },
-  { title: "Orders", href: "/dashboard/admin/orders", icon: ClipboardList },
-  { title: "Payments", href: "/dashboard/admin/payments", icon: CreditCard },
-],
+  admin: [
+    { title: "Users", href: "/dashboard/admin/users", icon: Users },
+    { title: "Stores", href: "/dashboard/admin/stores", icon: Store },
+    { title: "Categories", href: "/dashboard/admin/categories", icon: Tags },
+    { title: "Products", href: "/dashboard/admin/products", icon: Package },
+    { title: "Orders", href: "/dashboard/admin/orders", icon: ClipboardList },
+    { title: "Payments", href: "/dashboard/admin/payments", icon: CreditCard },
+  ],
 
   store_manager: [
     { title: "My Store", href: "/dashboard/store", icon: Store },
@@ -51,10 +52,18 @@ const dashboardMenus: Record<UserRole, MenuItem[]> = {
   ],
 
   customer: [
-    { title: "My Orders", href: "/dashboard/orders", icon: ShoppingCart },
-    { title: "Wishlist", href: "/dashboard/wishlist", icon: Heart },
-    { title: "My Cart", href: "/dashboard/cart", icon: ShoppingCart },
-    { title: "My Profile", href: "/dashboard/profile", icon: UserRound },
+    {
+      title: "My Orders",
+      href: "/dashboard/customer/my-orders",
+      icon: ShoppingCart,
+    },
+    { title: "Wishlist", href: "/dashboard/customer/wishlist", icon: Heart },
+    { title: "My Cart", href: "/dashboard/customer/cart", icon: ShoppingCart },
+    {
+      title: "My Profile",
+      href: "/dashboard/customer/profile",
+      icon: UserRound,
+    },
   ],
 }
 
@@ -129,15 +138,16 @@ export default function DashboardSidebar() {
 
   return (
     <>
-{/* Desktop Sidebar */}
-<aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">        <div className="border-b p-5">
+      {/* Desktop Sidebar */}
+      <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
+        {" "}
+        <div className="border-b p-5">
           <h2 className="text-xl font-bold text-green-700">GreenBasket</h2>
 
           <p className="mt-1 text-xs text-muted-foreground">
             {roleLabel} Dashboard
           </p>
         </div>
-
         <nav className="flex-1 space-y-2 p-4">
           {renderMenuItem(overviewItem)}
 
@@ -147,7 +157,6 @@ export default function DashboardSidebar() {
 
           {menus.map(renderMenuItem)}
         </nav>
-
       </aside>
 
       {/* Mobile Navigation */}
