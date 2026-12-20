@@ -1,0 +1,472 @@
+
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import Image from "next/image";
+import {
+  UserRound,
+  Mail,
+  Phone,
+  Camera,
+  Save,
+  Loader2,
+  ArrowLeft,
+  ShieldCheck,
+  AlertCircle,
+  CheckCircle2,
+} from "lucide-react";
+
+import { authClient } from "@/lib/auth-client";
+
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+
+const IMGBB_API_KEY = process.env.NEXT_PUBLIC_IMGBB_API_KEY;
+
+interface UserProfile {
+  id: string;
+  name: string;
+  email: string;
+  role?: string;
+  phoneNumber?: string;
+  image?: string;
+  createdAt?: string;
+}
+
+export default function CustomerProfilePage() {
+  const router = useRouter();
+  const { data: session, isPending } = authClient.useSession();
+
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+
+  const [name, setName] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
+
+  const [selectedImage, setSelectedImage] = useState<File | null>(null);
+  const [previewImage, setPreviewImage] = useState("");
+
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  // Fetch current user's profile
+  useEffect(() => {
+    if (isPending) return;
+
+    if (!session) {
+      router.replace(
+        "/sign-in?callbackURL=/dashboard/customer/profile"
+      );
+      return;
+    }
+
+    let isMounted = true;
+
+    const loadProfile = async () => {
+      try {
+        const response = await fetch(`${API_URL}/api/users/me`, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(data.message || "Failed to load profile.");
+        }
+
+        if (!isMounted) return;
+
+        const user: UserProfile = data.user;
+
+        setProfile(user);
+        setName(user.name || "");
+        setPhoneNumber(user.phoneNumber || "");
+        setPreviewImage(user.image || "");
+      } catch (err) {
+        if (!isMounted) return;
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Something went wrong."
+        );
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
+    void loadProfile();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [isPending, session, router]);
+
+  // Select profile image
+  const handleImageChange = (
+    event: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = event.target.files?.[0];
+
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setError("Please select a valid image.");
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Image size must be less than 5MB.");
+      return;
+    }
+
+    setSelectedImage(file);
+    setPreviewImage(URL.createObjectURL(file));
+
+    setError("");
+    setSuccess("");
+  };
+
+  // Upload image to ImgBB
+  const uploadImageToImgBB = async (
+    file: File
+  ): Promise<string> => {
+    if (!IMGBB_API_KEY) {
+      throw new Error("ImgBB API key is missing.");
+    }
+
+    const formData = new FormData();
+
+    formData.append("image", file);
+
+    const response = await fetch(
+      `https://api.imgbb.com/1/upload?key=${IMGBB_API_KEY}`,
+      {
+        method: "POST",
+        body: formData,
+      }
+    );
+
+    const data = await response.json();
+
+    if (!response.ok || !data.success || !data.data?.url) {
+      throw new Error(
+        data.error?.message || "Image upload failed."
+      );
+    }
+
+    return data.data.url;
+  };
+
+  // Save profile
+  const handleSubmit = async (
+    event: React.FormEvent<HTMLFormElement>
+  ) => {
+    event.preventDefault();
+
+    setError("");
+    setSuccess("");
+
+    if (name.trim().length < 2) {
+      setError("Name must contain at least 2 characters.");
+      return;
+    }
+
+    setSaving(true);
+
+    try {
+      // Keep existing image URL if no new image is selected
+      let imageUrl = profile?.image || "";
+
+      // Upload new image to ImgBB
+      if (selectedImage) {
+        imageUrl = await uploadImageToImgBB(selectedImage);
+      }
+
+      // Send all profile information to backend
+      const response = await fetch(`${API_URL}/api/users/me`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        credentials: "include",
+        body: JSON.stringify({
+          name: name.trim(),
+          phoneNumber: phoneNumber.trim(),
+          image: imageUrl,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || "Profile update failed.");
+      }
+
+      // Update local profile state
+      const updatedUser: UserProfile = {
+        ...profile!,
+        ...data.user,
+        image: data.user.image || imageUrl,
+      };
+
+      setProfile(updatedUser);
+      setName(updatedUser.name || "");
+      setPhoneNumber(updatedUser.phoneNumber || "");
+      setPreviewImage(updatedUser.image || "");
+      setSelectedImage(null);
+
+      setSuccess("Your profile has been updated successfully!");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Loading
+  if (isPending || loading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-green-600" />
+      </div>
+    );
+  }
+
+  // Profile error
+  if (!session || !profile) {
+    return (
+      <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 p-6">
+        <AlertCircle className="h-10 w-10 text-red-500" />
+
+        <p className="text-center text-gray-600">
+          {error || "Unable to load your profile."}
+        </p>
+
+        <button
+          onClick={() => router.back()}
+          className="rounded-lg bg-green-600 px-5 py-2 text-white"
+        >
+          Go Back
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-5xl space-y-6 p-4 md:p-6">
+
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <button
+            type="button"
+            onClick={() => router.back()}
+            className="mb-3 flex items-center gap-2 text-sm text-gray-500 hover:text-green-700"
+          >
+            <ArrowLeft size={16} />
+            Back
+          </button>
+
+          <h1 className="text-2xl font-bold text-gray-900 md:text-3xl">
+            My Profile
+          </h1>
+
+          <p className="mt-1 text-sm text-gray-500">
+            Manage your personal information and account details.
+          </p>
+        </div>
+
+        <span className="rounded-full bg-green-100 px-4 py-2 text-sm font-medium capitalize text-green-700">
+          {profile.role || "Customer"}
+        </span>
+      </div>
+
+      {/* Error */}
+      {error && (
+        <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <AlertCircle size={18} />
+          {error}
+        </div>
+      )}
+
+      {/* Success */}
+      {success && (
+        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-700">
+          <CheckCircle2 size={18} />
+          {success}
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit}>
+        <div className="grid gap-6 lg:grid-cols-3">
+
+          {/* Profile Photo */}
+          <div className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+            <h2 className="mb-5 font-semibold text-gray-900">
+              Profile Photo
+            </h2>
+
+            <div className="flex flex-col items-center">
+              <div className="relative h-32 w-32 overflow-hidden rounded-full border-4 border-green-100 bg-green-50">
+                {previewImage ? (
+                  <Image
+                    src={previewImage}
+                    alt="Profile photo"
+                    fill
+                    unoptimized
+                    className="object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center">
+                    <UserRound
+                      size={55}
+                      className="text-green-600"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <label className="mt-5 flex cursor-pointer items-center gap-2 rounded-lg border border-green-600 px-4 py-2 text-sm font-medium text-green-700 transition hover:bg-green-50">
+                <Camera size={17} />
+                Change Photo
+
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={handleImageChange}
+                  className="hidden"
+                />
+              </label>
+
+              <p className="mt-3 text-center text-xs text-gray-400">
+                JPG, PNG or WebP. Maximum 5MB.
+              </p>
+            </div>
+          </div>
+
+          {/* Profile Information */}
+          <div className="space-y-5 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm lg:col-span-2">
+
+            <h2 className="font-semibold text-gray-900">
+              Personal Information
+            </h2>
+
+            {/* Name */}
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-700">
+                Full Name
+              </label>
+
+              <div className="relative">
+                <UserRound className="absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-gray-400" />
+
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Enter your full name"
+                  required
+                  minLength={2}
+                  className="w-full rounded-lg border border-gray-300 py-3 pr-4 pl-11 text-sm outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-100"
+                />
+              </div>
+            </div>
+
+            {/* Email */}
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-700">
+                Email Address
+              </label>
+
+              <div className="relative">
+                <Mail className="absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-gray-400" />
+
+                <input
+                  type="email"
+                  value={profile.email}
+                  readOnly
+                  className="w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-50 py-3 pr-4 pl-11 text-sm text-gray-500 outline-none"
+                />
+              </div>
+
+              <p className="mt-1 text-xs text-gray-400">
+                Email address cannot be changed here.
+              </p>
+            </div>
+
+            {/* Phone */}
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-700">
+                Phone Number
+              </label>
+
+              <div className="relative">
+                <Phone className="absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-gray-400" />
+
+                <input
+                  type="tel"
+                  value={phoneNumber}
+                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  placeholder="Enter your phone number"
+                  className="w-full rounded-lg border border-gray-300 py-3 pr-4 pl-11 text-sm outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-100"
+                />
+              </div>
+            </div>
+
+            {/* Role */}
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-700">
+                Account Role
+              </label>
+
+              <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                <ShieldCheck
+                  className="text-green-600"
+                  size={20}
+                />
+
+                <span className="text-sm font-medium capitalize text-gray-700">
+                  {profile.role || "Customer"}
+                </span>
+              </div>
+            </div>
+
+            {/* Save */}
+            <div className="flex justify-end border-t border-gray-100 pt-5">
+              <button
+                type="submit"
+                disabled={saving}
+                className="flex items-center justify-center gap-2 rounded-lg bg-green-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {saving ? (
+                  <>
+                    <Loader2
+                      size={18}
+                      className="animate-spin"
+                    />
+                    Saving...
+                  </>
+                ) : (
+                  <>
+                    <Save size={18} />
+                    Save Changes
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  );
+}
