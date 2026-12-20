@@ -110,3 +110,12 @@ export const activateStore = (storeId: string) =>
   storeRequest<{ message: string }>(`/${storeId}/activate`, {
     method: "PATCH",
   });
+  // Get own store (Store Manager)
+export const getMyStore = () =>
+  storeRequest<Store>("/manager/my-store");
+// Update own store (Store Manager)
+export const updateMyStore = (data: Partial<StoreInput>) =>
+  storeRequest<Store>("/manager/my-store", {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });

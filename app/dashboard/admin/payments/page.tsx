@@ -16,12 +16,25 @@ import {
   Eye,
   X,
   Copy,
+  CalendarDays,
+  UserRound,
+  Hash,
+  Wallet,
+  Filter,
 } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
 type PaymentStatus = "pending" | "paid" | "failed" | "refunded";
 type PaymentMethod = "cod" | "stripe";
+
+interface ShippingAddress {
+  fullName?: string;
+  phone?: string;
+  address?: string;
+  city?: string;
+  postalCode?: string;
+}
 
 interface Payment {
   _id: string;
@@ -35,15 +48,11 @@ interface Payment {
   paymentStatus: PaymentStatus;
   paymentIntentId?: string;
   stripeSessionId?: string;
+  orderStatus: string;
+  shippingAddress?: ShippingAddress;
   paidAt?: string;
   createdAt: string;
   updatedAt: string;
-  shippingAddress?: {
-    fullName?: string;
-    phone?: string;
-    address?: string;
-    city?: string;
-  };
 }
 
 interface PaymentSummary {
@@ -57,23 +66,14 @@ interface PaymentSummary {
 
 interface PaymentsResponse {
   success: boolean;
-  message?: string;
+  message: string;
   data: {
     payments: Payment[];
     summary: PaymentSummary;
   };
 }
 
-const emptySummary: PaymentSummary = {
-  totalPayments: 0,
-  totalAmount: 0,
-  paidPayments: 0,
-  pendingPayments: 0,
-  failedPayments: 0,
-  refundedPayments: 0,
-};
-
-const formatMoney = (amount: number) =>
+const currency = (amount: number) =>
   `৳${Number(amount || 0).toLocaleString("en-BD", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -82,93 +82,60 @@ const formatMoney = (amount: number) =>
 const formatDate = (date?: string) => {
   if (!date) return "N/A";
 
-  const parsed = new Date(date);
+  const parsedDate = new Date(date);
 
-  return Number.isNaN(parsed.getTime())
-    ? "N/A"
-    : parsed.toLocaleString("en-BD", {
-        day: "2-digit",
-        month: "short",
-        year: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      });
+  if (Number.isNaN(parsedDate.getTime())) return "N/A";
+
+  return parsedDate.toLocaleString("en-BD", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 };
 
-const statusStyle: Record<PaymentStatus, string> = {
-  paid: "bg-green-100 text-green-700",
-  pending: "bg-amber-100 text-amber-700",
-  failed: "bg-red-100 text-red-700",
-  refunded: "bg-purple-100 text-purple-700",
+const statusStyles: Record<PaymentStatus, string> = {
+  paid: "bg-green-50 text-green-700 border-green-200",
+  pending: "bg-amber-50 text-amber-700 border-amber-200",
+  failed: "bg-red-50 text-red-700 border-red-200",
+  refunded: "bg-purple-50 text-purple-700 border-purple-200",
 };
 
 export default function AdminPaymentsPage() {
   const [payments, setPayments] = useState<Payment[]>([]);
-  const [summary, setSummary] = useState<PaymentSummary>(emptySummary);
+  const [summary, setSummary] = useState<PaymentSummary>({
+    totalPayments: 0,
+    totalAmount: 0,
+    paidPayments: 0,
+    pendingPayments: 0,
+    failedPayments: 0,
+    refundedPayments: 0,
+  });
+
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
+
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [methodFilter, setMethodFilter] = useState("all");
-  const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
 
-  // Initial Fetch
-  useEffect(() => {
-    let isMounted = true;
+  const [selectedPayment, setSelectedPayment] =
+    useState<Payment | null>(null);
 
-    const loadPayments = async () => {
-      try {
-        if (!API_URL) {
-          throw new Error("API URL is not configured.");
-        }
-
-        const response = await fetch(
-          `${API_URL}/api/orders/admin/payments`,
-          {
-            method: "GET",
-            credentials: "include",
-            cache: "no-store",
-          }
-        );
-
-        const result: PaymentsResponse = await response.json();
-
-        if (!response.ok || !result.success) {
-          throw new Error(result.message || "Failed to load payments.");
-        }
-
-        if (isMounted) {
-          setPayments(result.data?.payments || []);
-          setSummary(result.data?.summary || emptySummary);
-        }
-      } catch (err) {
-        if (isMounted) {
-          setError(
-            err instanceof Error ? err.message : "Something went wrong."
-          );
-        }
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
-      }
-    };
-
-    loadPayments();
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  // Refresh Payments
-  const fetchPayments = useCallback(async () => {
+  const fetchPayments = useCallback(async (showRefresh = false) => {
     try {
-      setLoading(true);
+      if (showRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+
       setError("");
 
       if (!API_URL) {
-        throw new Error("API URL is not configured.");
+        throw new Error("NEXT_PUBLIC_API_URL is not configured.");
       }
 
       const response = await fetch(
@@ -183,32 +150,108 @@ export default function AdminPaymentsPage() {
       const result: PaymentsResponse = await response.json();
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || "Failed to load payments.");
+        throw new Error(
+          result.message || "Failed to fetch payment records."
+        );
       }
 
       setPayments(result.data?.payments || []);
-      setSummary(result.data?.summary || emptySummary);
+      setSummary(
+        result.data?.summary || {
+          totalPayments: 0,
+          totalAmount: 0,
+          paidPayments: 0,
+          pendingPayments: 0,
+          failedPayments: 0,
+          refundedPayments: 0,
+        }
+      );
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Something went wrong."
+        err instanceof Error
+          ? err.message
+          : "Something went wrong while loading payments."
       );
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
+useEffect(() => {
+  let cancelled = false;
 
-  // Search and Filters
+  const loadPayments = async () => {
+    try {
+      setError("");
+
+      if (!API_URL) {
+        throw new Error("NEXT_PUBLIC_API_URL is not configured.");
+      }
+
+      const response = await fetch(
+        `${API_URL}/api/orders/admin/payments`,
+        {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        }
+      );
+
+      const result: PaymentsResponse = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(
+          result.message || "Failed to fetch payment records."
+        );
+      }
+
+      if (cancelled) return;
+
+      setPayments(result.data?.payments || []);
+      setSummary(
+        result.data?.summary || {
+          totalPayments: 0,
+          totalAmount: 0,
+          paidPayments: 0,
+          pendingPayments: 0,
+          failedPayments: 0,
+          refundedPayments: 0,
+        }
+      );
+    } catch (err) {
+      if (!cancelled) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Something went wrong while loading payments."
+        );
+      }
+    } finally {
+      if (!cancelled) {
+        setLoading(false);
+      }
+    }
+  };
+
+  void loadPayments();
+
+  return () => {
+    cancelled = true;
+  };
+}, []);
+
   const filteredPayments = useMemo(() => {
-    const searchValue = search.toLowerCase().trim();
+    const query = search.trim().toLowerCase();
 
     return payments.filter((payment) => {
       const matchesSearch =
-        payment.orderNumber.toLowerCase().includes(searchValue) ||
-        payment.customerId.toLowerCase().includes(searchValue) ||
-        (payment.paymentIntentId || "").toLowerCase().includes(searchValue) ||
-        (payment.shippingAddress?.fullName || "")
-          .toLowerCase()
-          .includes(searchValue);
+        !query ||
+        payment.orderNumber?.toLowerCase().includes(query) ||
+        payment.customerId?.toLowerCase().includes(query) ||
+        payment.paymentIntentId?.toLowerCase().includes(query) ||
+        payment.stripeSessionId?.toLowerCase().includes(query) ||
+        payment.shippingAddress?.fullName?.toLowerCase().includes(query) ||
+        payment.shippingAddress?.phone?.toLowerCase().includes(query);
 
       const matchesStatus =
         statusFilter === "all" ||
@@ -222,113 +265,212 @@ export default function AdminPaymentsPage() {
     });
   }, [payments, search, statusFilter, methodFilter]);
 
-  const handleCopy = async (value: string) => {
+  // Financial totals based on currently selected records.
+  const paymentTotals = useMemo(() => {
+    const totalPaymentValue = filteredPayments.reduce(
+      (total, payment) => total + Number(payment.totalAmount || 0),
+      0
+    );
+
+    const totalStripePaid = filteredPayments
+      .filter(
+        (payment) =>
+          payment.paymentMethod === "stripe" &&
+          payment.paymentStatus === "paid"
+      )
+      .reduce(
+        (total, payment) => total + Number(payment.totalAmount || 0),
+        0
+      );
+
+    const totalCODValue = filteredPayments
+      .filter((payment) => payment.paymentMethod === "cod")
+      .reduce(
+        (total, payment) => total + Number(payment.totalAmount || 0),
+        0
+      );
+
+    return {
+      totalPaymentValue,
+      totalStripePaid,
+      totalCODValue,
+    };
+  }, [filteredPayments]);
+
+  const handleCopy = async (value?: string) => {
+    if (!value) return;
+
     try {
       await navigator.clipboard.writeText(value);
     } catch {
-      setError("Could not copy to clipboard.");
+      setError("Unable to copy. Please copy the value manually.");
     }
   };
 
-  return (
-    <main className="min-h-screen bg-slate-50 p-4 sm:p-6 lg:p-8">
-      <div className="mx-auto max-w-7xl space-y-6">
+  const clearFilters = () => {
+    setSearch("");
+    setStatusFilter("all");
+    setMethodFilter("all");
+  };
 
-        {/* Header */}
-        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">
-              Payment Management
-            </h1>
-            <p className="mt-1 text-sm text-slate-500">
-              Monitor transactions, payment methods and payment statuses.
-            </p>
+  if (loading) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-9 w-9 animate-spin text-green-600" />
+          <p className="text-sm font-medium text-slate-500">
+            Loading payment records...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen space-y-6 bg-slate-50/70 p-4 sm:p-6 lg:p-8">
+      {/* Header */}
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+        <div>
+          <div className="mb-2 flex items-center gap-2">
+            <div className="rounded-xl bg-green-100 p-2 text-green-700">
+              <Wallet className="h-5 w-5" />
+            </div>
+            <span className="text-sm font-semibold text-green-700">
+              Administration
+            </span>
           </div>
 
-          <button
-            onClick={fetchPayments}
-            disabled={loading}
-            className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
-          >
-            <RefreshCw size={16} className={loading ? "animate-spin" : ""} />
-            Refresh Payments
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Payment History
+          </h1>
+
+          <p className="mt-1 text-sm text-slate-500">
+            Monitor Stripe payments, Cash on Delivery orders, and payment
+            records.
+          </p>
+        </div>
+
+        <button
+          onClick={() => fetchPayments(true)}
+          disabled={refreshing}
+          className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          <RefreshCw
+            className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`}
+          />
+          {refreshing ? "Refreshing..." : "Refresh Payments"}
+        </button>
+      </div>
+
+      {/* Error */}
+      {error && (
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">
+          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+          <div className="flex-1 text-sm">{error}</div>
+          <button onClick={() => setError("")} aria-label="Close error">
+            <X className="h-4 w-4" />
           </button>
         </div>
+      )}
 
-        {/* Summary Cards */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Financial Summary */}
+      <section>
+        <div className="mb-4 flex items-center gap-2">
+          <Receipt className="h-5 w-5 text-slate-500" />
+          <h2 className="font-bold text-slate-800">
+            Financial Overview
+          </h2>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <StatCard
+            title="Total Payment Value"
+            value={currency(paymentTotals.totalPaymentValue)}
+            description="Total value of selected payment records"
+            icon={<Receipt className="h-5 w-5" />}
+            iconStyle="bg-blue-50 text-blue-600"
+          />
 
           <StatCard
+            title="Total Stripe Paid"
+            value={currency(paymentTotals.totalStripePaid)}
+            description="Successfully paid through Stripe"
+            icon={<CreditCard className="h-5 w-5" />}
+            iconStyle="bg-green-50 text-green-600"
+          />
+
+          <StatCard
+            title="Total COD Value"
+            value={currency(paymentTotals.totalCODValue)}
+            description="Cash on Delivery order value"
+            icon={<Banknote className="h-5 w-5" />}
+            iconStyle="bg-amber-50 text-amber-600"
+          />
+        </div>
+      </section>
+
+      {/* Payment Status Summary */}
+      <section>
+        <h2 className="mb-4 font-bold text-slate-800">
+          Payment Status Summary
+        </h2>
+
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <SmallStat
             title="Total Payments"
             value={summary.totalPayments}
-            icon={<CreditCard size={23} />}
-            color="blue"
+            icon={<Receipt className="h-5 w-5" />}
+            iconStyle="bg-slate-100 text-slate-600"
           />
 
-          <StatCard
-            title="Successful Payments"
+          <SmallStat
+            title="Paid Payments"
             value={summary.paidPayments}
-            icon={<CheckCircle2 size={23} />}
-            color="green"
+            icon={<CheckCircle2 className="h-5 w-5" />}
+            iconStyle="bg-green-50 text-green-600"
           />
 
-          <StatCard
+          <SmallStat
             title="Pending Payments"
             value={summary.pendingPayments}
-            icon={<Clock size={23} />}
-            color="amber"
+            icon={<Clock className="h-5 w-5" />}
+            iconStyle="bg-amber-50 text-amber-600"
           />
 
-          <StatCard
+          <SmallStat
             title="Failed Payments"
             value={summary.failedPayments}
-            icon={<XCircle size={23} />}
-            color="red"
+            icon={<XCircle className="h-5 w-5" />}
+            iconStyle="bg-red-50 text-red-600"
           />
         </div>
+      </section>
 
-        {/* Total Amount */}
-        <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <p className="text-sm font-medium text-slate-500">
-            Total Payment Value
-          </p>
-          <h2 className="mt-2 text-3xl font-bold text-slate-900">
-            {formatMoney(summary.totalAmount)}
+      {/* Filters */}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="mb-4 flex items-center gap-2">
+          <Filter className="h-5 w-5 text-slate-500" />
+          <h2 className="font-bold text-slate-800">
+            Search & Filters
           </h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Based on currently selected API records
-          </p>
         </div>
 
-        {/* Error */}
-        {error && (
-          <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-            <AlertCircle size={20} className="shrink-0" />
-            <p>{error}</p>
-          </div>
-        )}
-
-        {/* Search and Filters */}
-        <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row">
-
-          <div className="relative flex-1">
-            <Search
-              size={18}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-            />
+        <div className="grid gap-3 lg:grid-cols-[1fr_190px_190px_auto]">
+          <div className="relative">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
-              placeholder="Search order number, customer or transaction ID..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-lg border border-slate-200 py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-100"
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search order, customer, transaction..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-10 pr-4 text-sm text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-green-500 focus:ring-2 focus:ring-green-100"
             />
           </div>
 
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700 outline-none focus:border-green-500"
+            onChange={(event) => setStatusFilter(event.target.value)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-green-500"
           >
             <option value="all">All Statuses</option>
             <option value="paid">Paid</option>
@@ -339,356 +481,585 @@ export default function AdminPaymentsPage() {
 
           <select
             value={methodFilter}
-            onChange={(e) => setMethodFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-700 outline-none focus:border-green-500"
+            onChange={(event) => setMethodFilter(event.target.value)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700 outline-none focus:border-green-500"
           >
             <option value="all">All Methods</option>
             <option value="stripe">Stripe</option>
             <option value="cod">Cash on Delivery</option>
           </select>
+
+          <button
+            onClick={clearFilters}
+            className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50"
+          >
+            Clear Filters
+          </button>
         </div>
 
-        {/* Payments Table */}
-        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <span>
+            Showing{" "}
+            <strong className="text-slate-700">
+              {filteredPayments.length}
+            </strong>{" "}
+            of{" "}
+            <strong className="text-slate-700">{payments.length}</strong>{" "}
+            payment records
+          </span>
 
-          <div className="border-b border-slate-200 px-5 py-4">
-            <h2 className="font-semibold text-slate-900">
-              Payment Transactions
+          <span>
+            Financial totals above reflect the currently filtered records.
+          </span>
+        </div>
+      </section>
+
+      {/* Payments Table */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="flex flex-col justify-between gap-2 border-b border-slate-100 p-5 sm:flex-row sm:items-center">
+          <div>
+            <h2 className="font-bold text-slate-900">
+              All Payment Records
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Showing {filteredPayments.length} of {payments.length} payments
+              View payment information and transaction details.
             </p>
           </div>
 
-          {loading ? (
-            <div className="flex min-h-64 items-center justify-center gap-3 text-slate-500">
-              <Loader2 className="animate-spin" size={22} />
-              Loading payments...
+          <span className="w-fit rounded-full bg-green-50 px-3 py-1 text-xs font-semibold text-green-700">
+            {filteredPayments.length} Records
+          </span>
+        </div>
+
+        {filteredPayments.length === 0 ? (
+          <div className="flex flex-col items-center justify-center px-4 py-16 text-center">
+            <div className="mb-3 rounded-2xl bg-slate-100 p-4 text-slate-400">
+              <Receipt className="h-8 w-8" />
             </div>
-          ) : filteredPayments.length === 0 ? (
-            <div className="flex min-h-64 flex-col items-center justify-center px-4 text-center">
-              <Receipt size={40} className="text-slate-300" />
-              <h3 className="mt-3 font-semibold text-slate-700">
-                No payments found
-              </h3>
-              <p className="mt-1 text-sm text-slate-500">
-                Try changing your search or filters.
-              </p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-250 text-left text-sm">
+            <h3 className="font-semibold text-slate-800">
+              No payment records found
+            </h3>
+            <p className="mt-1 text-sm text-slate-500">
+              Try changing your search or filters.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-237.5 text-left">
+              <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-5 py-4 font-semibold">Order</th>
+                  <th className="px-5 py-4 font-semibold">Customer</th>
+                  <th className="px-5 py-4 font-semibold">Method</th>
+                  <th className="px-5 py-4 font-semibold">
+                    Transaction ID
+                  </th>
+                  <th className="px-5 py-4 font-semibold">Amount</th>
+                  <th className="px-5 py-4 font-semibold">Status</th>
+                  <th className="px-5 py-4 font-semibold">Date</th>
+                  <th className="px-5 py-4 text-right font-semibold">
+                    Action
+                  </th>
+                </tr>
+              </thead>
 
-                <thead className="bg-slate-50 text-xs uppercase text-slate-500">
-                  <tr>
-                    <th className="px-5 py-4 font-semibold">Order</th>
-                    <th className="px-5 py-4 font-semibold">Customer</th>
-                    <th className="px-5 py-4 font-semibold">Method</th>
-                    <th className="px-5 py-4 font-semibold">Transaction ID</th>
-                    <th className="px-5 py-4 font-semibold">Amount</th>
-                    <th className="px-5 py-4 font-semibold">Status</th>
-                    <th className="px-5 py-4 font-semibold">Date</th>
-                    <th className="px-5 py-4 font-semibold">Details</th>
-                  </tr>
-                </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredPayments.map((payment) => {
+                  const transactionId =
+                    payment.paymentIntentId ||
+                    payment.stripeSessionId ||
+                    null;
 
-                <tbody className="divide-y divide-slate-100">
-                  {filteredPayments.map((payment) => (
-                    <tr key={payment._id} className="hover:bg-slate-50">
-
+                  return (
+                    <tr
+                      key={payment._id}
+                      className="transition hover:bg-slate-50/80"
+                    >
                       <td className="px-5 py-4">
                         <p className="font-semibold text-slate-800">
                           {payment.orderNumber}
                         </p>
                         <p className="mt-1 text-xs text-slate-400">
-                          ID: {payment._id.slice(-8)}
+                          {payment._id.slice(-8)}
                         </p>
                       </td>
 
                       <td className="px-5 py-4">
-                        <p className="font-medium text-slate-700">
-                          {payment.shippingAddress?.fullName || "Customer"}
+                        <p className="max-w-40 truncate text-sm font-medium text-slate-700">
+                          {payment.shippingAddress?.fullName ||
+                            "Customer"}
                         </p>
-                        <p className="text-xs text-slate-500">
-                          {payment.customerId.slice(-8)}
+                        <p className="mt-1 text-xs text-slate-400">
+                          ID: {payment.customerId?.slice(-8) || "N/A"}
                         </p>
                       </td>
 
                       <td className="px-5 py-4">
-                        <span className="inline-flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-slate-700">
-                          {payment.paymentMethod === "stripe" ? (
-                            <CreditCard size={14} />
-                          ) : (
-                            <Banknote size={14} />
-                          )}
-                          {payment.paymentMethod === "stripe"
-                            ? "Stripe"
-                            : "COD"}
-                        </span>
+                        <MethodBadge method={payment.paymentMethod} />
                       </td>
 
                       <td className="px-5 py-4">
-                        <div className="flex max-w-52 items-center gap-2">
-                          <span className="truncate text-xs text-slate-500">
-                            {payment.paymentIntentId ||
-                              payment.stripeSessionId ||
-                              "N/A"}
-                          </span>
-                          {(payment.paymentIntentId || payment.stripeSessionId) && (
+                        {transactionId ? (
+                          <div className="flex items-center gap-2">
+                            <span className="max-w-32.5 truncate font-mono text-xs text-slate-600">
+                              {transactionId}
+                            </span>
                             <button
-                              onClick={() =>
-                                handleCopy(
-                                  payment.paymentIntentId ||
-                                  payment.stripeSessionId ||
-                                  ""
-                                )
-                              }
+                              onClick={() => handleCopy(transactionId)}
                               title="Copy transaction ID"
-                              className="shrink-0 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-green-600"
+                              className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-green-600"
                             >
-                              <Copy size={14} />
+                              <Copy className="h-3.5 w-3.5" />
                             </button>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="px-5 py-4 font-semibold text-slate-800">
-                        {formatMoney(payment.totalAmount)}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">
+                            N/A
+                          </span>
+                        )}
                       </td>
 
                       <td className="px-5 py-4">
-                        <span
-                          className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${
-                            statusStyle[payment.paymentStatus]
-                          }`}
-                        >
-                          {payment.paymentStatus}
+                        <span className="font-bold text-slate-800">
+                          {currency(payment.totalAmount)}
                         </span>
                       </td>
 
-                      <td className="whitespace-nowrap px-5 py-4 text-xs text-slate-500">
+                      <td className="px-5 py-4">
+                        <StatusBadge status={payment.paymentStatus} />
+                      </td>
+
+                      <td className="px-5 py-4 text-xs text-slate-500">
                         {formatDate(payment.paidAt || payment.createdAt)}
                       </td>
 
-                      <td className="px-5 py-4">
+                      <td className="px-5 py-4 text-right">
                         <button
                           onClick={() => setSelectedPayment(payment)}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-green-50 px-3 py-2 text-xs font-semibold text-green-700 transition hover:bg-green-100"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-green-200 hover:bg-green-50 hover:text-green-700"
                         >
-                          <Eye size={14} />
-                          View
+                          <Eye className="h-3.5 w-3.5" />
+                          Details
                         </button>
                       </td>
-
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-
-        {/* Payment Details Modal */}
-        {selectedPayment && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/50 p-4"
-            onClick={() => setSelectedPayment(null)}
-          >
-            <div
-              className="my-auto w-full max-w-xl rounded-2xl bg-white shadow-xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between border-b border-slate-200 p-5">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900">
-                    Payment Details
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {selectedPayment.orderNumber}
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => setSelectedPayment(null)}
-                  className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-
-              <div className="space-y-4 p-5">
-
-                <div className="flex items-center justify-between">
-                  <span className="text-sm text-slate-500">Payment Status</span>
-                  <span
-                    className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${
-                      statusStyle[selectedPayment.paymentStatus]
-                    }`}
-                  >
-                    {selectedPayment.paymentStatus}
-                  </span>
-                </div>
-
-                <DetailRow
-                  label="Order Number"
-                  value={selectedPayment.orderNumber}
-                />
-
-                <DetailRow
-                  label="Customer"
-                  value={selectedPayment.shippingAddress?.fullName || "Customer"}
-                />
-
-                <DetailRow
-                  label="Customer ID"
-                  value={selectedPayment.customerId}
-                />
-
-                <DetailRow
-                  label="Payment Method"
-                  value={
-                    selectedPayment.paymentMethod === "stripe"
-                      ? "Stripe"
-                      : "Cash on Delivery"
-                  }
-                />
-
-                <DetailRow
-                  label="Payment Intent ID"
-                  value={selectedPayment.paymentIntentId || "N/A"}
-                />
-
-                <DetailRow
-                  label="Stripe Session ID"
-                  value={selectedPayment.stripeSessionId || "N/A"}
-                />
-
-                <div className="border-t border-slate-100 pt-3">
-                  <DetailRow
-                    label="Subtotal"
-                    value={formatMoney(selectedPayment.subtotal)}
-                  />
-                  <DetailRow
-                    label="Discount"
-                    value={`-${formatMoney(selectedPayment.discount)}`}
-                  />
-                  <DetailRow
-                    label="Delivery Charge"
-                    value={formatMoney(selectedPayment.deliveryCharge)}
-                  />
-                  <DetailRow
-                    label="Total Amount"
-                    value={formatMoney(selectedPayment.totalAmount)}
-                    strong
-                  />
-                </div>
-
-                <DetailRow
-                  label="Order Date"
-                  value={formatDate(selectedPayment.createdAt)}
-                />
-
-                <DetailRow
-                  label="Payment Date"
-                  value={formatDate(
-                    selectedPayment.paidAt || selectedPayment.updatedAt
-                  )}
-                />
-
-                {selectedPayment.shippingAddress && (
-                  <div className="rounded-lg bg-slate-50 p-4">
-                    <p className="text-xs font-semibold uppercase text-slate-500">
-                      Shipping Address
-                    </p>
-                    <p className="mt-2 text-sm font-medium text-slate-800">
-                      {selectedPayment.shippingAddress.fullName}
-                    </p>
-                    <p className="mt-1 text-sm text-slate-600">
-                      {selectedPayment.shippingAddress.phone}
-                    </p>
-                    <p className="mt-1 text-sm text-slate-600">
-                      {selectedPayment.shippingAddress.address},{" "}
-                      {selectedPayment.shippingAddress.city}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex justify-end border-t border-slate-200 p-5">
-                <button
-                  onClick={() => setSelectedPayment(null)}
-                  className="rounded-lg bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-slate-800"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
+      </section>
 
-      </div>
-    </main>
-  );
-}
+      {/* Payment Details Modal */}
+      {selectedPayment && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm"
+          onClick={() => setSelectedPayment(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="payment-modal-title"
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="sticky top-0 flex items-center justify-between border-b border-slate-100 bg-white p-5">
+              <div>
+                <h2
+                  id="payment-modal-title"
+                  className="text-lg font-bold text-slate-900"
+                >
+                  Payment Details
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  {selectedPayment.orderNumber}
+                </p>
+              </div>
 
-// Reusable Statistic Card
-function StatCard({
-  title,
-  value,
-  icon,
-  color,
-}: {
-  title: string;
-  value: number;
-  icon: React.ReactNode;
-  color: "blue" | "green" | "amber" | "red";
-}) {
-  const colors = {
-    blue: "bg-blue-50 text-blue-600",
-    green: "bg-green-50 text-green-600",
-    amber: "bg-amber-50 text-amber-600",
-    red: "bg-red-50 text-red-600",
-  };
+              <button
+                onClick={() => setSelectedPayment(null)}
+                className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+                aria-label="Close modal"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
 
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex items-center justify-between">
-        <div>
-          <p className="text-sm text-slate-500">{title}</p>
-          <h2 className="mt-2 text-3xl font-bold text-slate-900">
-            {value.toLocaleString("en-BD")}
-          </h2>
+            <div className="space-y-6 p-5">
+              {/* Amount */}
+              <div className="rounded-2xl border border-green-100 bg-green-50/70 p-5">
+                <p className="text-sm font-medium text-green-700">
+                  Order Total
+                </p>
+                <p className="mt-2 text-3xl font-bold text-slate-900">
+                  {currency(selectedPayment.totalAmount)}
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <StatusBadge status={selectedPayment.paymentStatus} />
+                  <MethodBadge method={selectedPayment.paymentMethod} />
+                </div>
+              </div>
+
+              {/* Payment Information */}
+              <div>
+                <h3 className="mb-3 flex items-center gap-2 font-bold text-slate-800">
+                  <CreditCard className="h-4 w-4 text-green-600" />
+                  Payment Information
+                </h3>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <DetailRow
+                    label="Order Number"
+                    value={selectedPayment.orderNumber}
+                    icon={<Hash className="h-4 w-4" />}
+                  />
+
+                  <DetailRow
+                    label="Payment Method"
+                    value={
+                      selectedPayment.paymentMethod === "stripe"
+                        ? "Stripe"
+                        : "Cash on Delivery"
+                    }
+                    icon={<Wallet className="h-4 w-4" />}
+                  />
+
+                  <DetailRow
+                    label="Payment Status"
+                    value={selectedPayment.paymentStatus}
+                  />
+
+                  <DetailRow
+                    label="Order Status"
+                    value={selectedPayment.orderStatus?.replaceAll(
+                      "_",
+                      " "
+                    )}
+                  />
+
+                  <DetailRow
+                    label="Created At"
+                    value={formatDate(selectedPayment.createdAt)}
+                    icon={<CalendarDays className="h-4 w-4" />}
+                  />
+
+                  <DetailRow
+                    label="Paid At"
+                    value={
+                      selectedPayment.paidAt
+                        ? formatDate(selectedPayment.paidAt)
+                        : "Not recorded"
+                    }
+                    icon={<CalendarDays className="h-4 w-4" />}
+                  />
+                </div>
+              </div>
+
+              {/* Transaction */}
+              {(selectedPayment.paymentIntentId ||
+                selectedPayment.stripeSessionId) && (
+                <div>
+                  <h3 className="mb-3 font-bold text-slate-800">
+                    Transaction Information
+                  </h3>
+
+                  {selectedPayment.paymentIntentId && (
+                    <CopyDetail
+                      label="Payment Intent ID"
+                      value={selectedPayment.paymentIntentId}
+                      onCopy={handleCopy}
+                    />
+                  )}
+
+                  {selectedPayment.stripeSessionId && (
+                    <div className="mt-3">
+                      <CopyDetail
+                        label="Stripe Session ID"
+                        value={selectedPayment.stripeSessionId}
+                        onCopy={handleCopy}
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Amount Breakdown */}
+              <div>
+                <h3 className="mb-3 font-bold text-slate-800">
+                  Amount Breakdown
+                </h3>
+
+                <div className="space-y-3 rounded-xl border border-slate-100 p-4">
+                  <AmountRow
+                    label="Subtotal"
+                    value={selectedPayment.subtotal}
+                  />
+                  <AmountRow
+                    label="Discount"
+                    value={-Number(selectedPayment.discount || 0)}
+                    negative
+                  />
+                  <AmountRow
+                    label="Delivery Charge"
+                    value={selectedPayment.deliveryCharge}
+                  />
+                  <div className="border-t border-dashed border-slate-200 pt-3">
+                    <AmountRow
+                      label="Total Amount"
+                      value={selectedPayment.totalAmount}
+                      bold
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Customer Information */}
+              <div>
+                <h3 className="mb-3 flex items-center gap-2 font-bold text-slate-800">
+                  <UserRound className="h-4 w-4 text-green-600" />
+                  Customer & Shipping Information
+                </h3>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <DetailRow
+                    label="Customer Name"
+                    value={
+                      selectedPayment.shippingAddress?.fullName ||
+                      "N/A"
+                    }
+                  />
+
+                  <DetailRow
+                    label="Phone"
+                    value={
+                      selectedPayment.shippingAddress?.phone || "N/A"
+                    }
+                  />
+
+                  <DetailRow
+                    label="City"
+                    value={
+                      selectedPayment.shippingAddress?.city || "N/A"
+                    }
+                  />
+
+                  <DetailRow
+                    label="Postal Code"
+                    value={
+                      selectedPayment.shippingAddress?.postalCode ||
+                      "N/A"
+                    }
+                  />
+
+                  <div className="sm:col-span-2">
+                    <DetailRow
+                      label="Shipping Address"
+                      value={
+                        selectedPayment.shippingAddress?.address ||
+                        "N/A"
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="sticky bottom-0 border-t border-slate-100 bg-white p-4 text-right">
+              <button
+                onClick={() => setSelectedPayment(null)}
+                className="rounded-xl bg-slate-900 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700"
+              >
+                Close Details
+              </button>
+            </div>
+          </div>
         </div>
-        <div className={`rounded-lg p-3 ${colors[color]}`}>
-          {icon}
-        </div>
-      </div>
+      )}
     </div>
   );
 }
 
-// Reusable Details Row
+function StatCard({
+  title,
+  value,
+  description,
+  icon,
+  iconStyle,
+}: {
+  title: string;
+  value: string;
+  description: string;
+  icon: React.ReactNode;
+  iconStyle: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:shadow-md">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium text-slate-500">{title}</p>
+          <h3 className="mt-3 break-all text-2xl font-bold tracking-tight text-slate-900">
+            {value}
+          </h3>
+        </div>
+
+        <div className={`rounded-xl p-3 ${iconStyle}`}>{icon}</div>
+      </div>
+
+      <p className="mt-3 text-xs text-slate-400">{description}</p>
+    </div>
+  );
+}
+
+function SmallStat({
+  title,
+  value,
+  icon,
+  iconStyle,
+}: {
+  title: string;
+  value: number;
+  icon: React.ReactNode;
+  iconStyle: string;
+}) {
+  return (
+    <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div>
+        <p className="text-sm font-medium text-slate-500">{title}</p>
+        <p className="mt-2 text-2xl font-bold text-slate-900">
+          {value.toLocaleString("en-BD")}
+        </p>
+      </div>
+
+      <div className={`rounded-xl p-3 ${iconStyle}`}>{icon}</div>
+    </div>
+  );
+}
+
+function StatusBadge({ status }: { status: PaymentStatus }) {
+  const icons = {
+    paid: <CheckCircle2 className="h-3.5 w-3.5" />,
+    pending: <Clock className="h-3.5 w-3.5" />,
+    failed: <XCircle className="h-3.5 w-3.5" />,
+    refunded: <RefreshCw className="h-3.5 w-3.5" />,
+  };
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold capitalize ${
+        statusStyles[status] || "border-slate-200 bg-slate-50 text-slate-600"
+      }`}
+    >
+      {icons[status]}
+      {status}
+    </span>
+  );
+}
+
+function MethodBadge({ method }: { method: PaymentMethod }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+        method === "stripe"
+          ? "bg-indigo-50 text-indigo-700"
+          : "bg-amber-50 text-amber-700"
+      }`}
+    >
+      {method === "stripe" ? (
+        <CreditCard className="h-3.5 w-3.5" />
+      ) : (
+        <Banknote className="h-3.5 w-3.5" />
+      )}
+      {method === "stripe" ? "Stripe" : "COD"}
+    </span>
+  );
+}
+
 function DetailRow({
   label,
   value,
-  strong = false,
+  icon,
 }: {
   label: string;
   value: string;
-  strong?: boolean;
+  icon?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 py-1">
-      <span className="text-sm text-slate-500">{label}</span>
+    <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3">
+      <p className="mb-1 flex items-center gap-1.5 text-xs text-slate-400">
+        {icon}
+        {label}
+      </p>
+      <p className="wrap-break-word text-sm font-semibold capitalize text-slate-700">
+        {value || "N/A"}
+      </p>
+    </div>
+  );
+}
+
+function AmountRow({
+  label,
+  value,
+  negative,
+  bold,
+}: {
+  label: string;
+  value: number;
+  negative?: boolean;
+  bold?: boolean;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3">
       <span
-        className={`break-all text-right text-sm ${
-          strong
+        className={`text-sm ${
+          bold
             ? "font-bold text-slate-900"
-            : "font-medium text-slate-700"
+            : "text-slate-500"
         }`}
       >
-        {value}
+        {label}
       </span>
+
+      <span
+        className={`text-sm ${
+          bold
+            ? "text-base font-bold text-slate-900"
+            : negative
+              ? "font-medium text-green-600"
+              : "font-medium text-slate-700"
+        }`}
+      >
+        {negative && value !== 0 ? "−" : ""}
+        {currency(Math.abs(value))}
+      </span>
+    </div>
+  );
+}
+
+function CopyDetail({
+  label,
+  value,
+  onCopy,
+}: {
+  label: string;
+  value: string;
+  onCopy: (value: string) => void;
+}) {
+  return (
+    <div className="rounded-xl border border-slate-100 bg-slate-50 p-3">
+      <p className="mb-2 text-xs text-slate-400">{label}</p>
+      <div className="flex items-center justify-between gap-2">
+        <span className="break-all font-mono text-xs text-slate-700">
+          {value}
+        </span>
+        <button
+          onClick={() => onCopy(value)}
+          className="shrink-0 rounded-lg p-2 text-slate-400 transition hover:bg-white hover:text-green-600"
+          title="Copy"
+        >
+          <Copy className="h-4 w-4" />
+        </button>
+      </div>
     </div>
   );
 }
