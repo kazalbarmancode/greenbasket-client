@@ -27,6 +27,8 @@ import {
   AlertCircle,
   Leaf,
   RefreshCw,
+  Phone,
+  Pencil,
 } from "lucide-react";
 
 import {
@@ -37,12 +39,34 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+} from "@/components/ui/avatar";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 
-// Fetch customer dashboard data
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
+
+interface DashboardProfile {
+  name?: string;
+  email?: string;
+  phoneNumber?: string;
+  image?: string;
+  role?: string;
+}
+
+interface WishlistResponse {
+  success?: boolean;
+  data?: unknown;
+  wishlist?: unknown;
+  items?: unknown;
+}
+
 const fetchCustomerDashboardData = async () => {
   const [orderData, orderCount] = await Promise.all([
     getMyOrders(),
@@ -55,6 +79,42 @@ const fetchCustomerDashboardData = async () => {
   };
 };
 
+// Get wishlist count from common API response structures
+const getWishlistCount = (data: WishlistResponse): number => {
+  const result = data.data ?? data.wishlist ?? data.items;
+
+  if (Array.isArray(result)) {
+    return result.length;
+  }
+
+  if (result && typeof result === "object") {
+    const wishlist = result as {
+      items?: unknown[];
+      products?: unknown[];
+      totalItems?: number;
+      count?: number;
+    };
+
+    if (typeof wishlist.totalItems === "number") {
+      return wishlist.totalItems;
+    }
+
+    if (typeof wishlist.count === "number") {
+      return wishlist.count;
+    }
+
+    if (Array.isArray(wishlist.items)) {
+      return wishlist.items.length;
+    }
+
+    if (Array.isArray(wishlist.products)) {
+      return wishlist.products.length;
+    }
+  }
+
+  return 0;
+};
+
 export default function CustomerDashboardPage() {
   const router = useRouter();
 
@@ -62,17 +122,24 @@ export default function CustomerDashboardPage() {
 
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [totalOrders, setTotalOrders] = useState(0);
+
+  const [cartCount, setCartCount] = useState(0);
+  const [wishlistCount, setWishlistCount] = useState(0);
+
+  const [profile, setProfile] = useState<DashboardProfile | null>(null);
+
   const [ordersLoading, setOrdersLoading] = useState(true);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+
   const [ordersError, setOrdersError] = useState("");
+  const [dashboardError, setDashboardError] = useState("");
 
   const user = session?.user;
 
   const role =
     (
       user as
-        | (typeof user & {
-            role?: string;
-          })
+        | (typeof user & { role?: string })
         | undefined
     )?.role || "customer";
 
@@ -81,9 +148,7 @@ export default function CustomerDashboardPage() {
     if (isPending) return;
 
     if (!session) {
-      router.replace(
-        "/sign-in?callbackURL=/dashboard/customer"
-      );
+      router.replace("/signIn?callbackURL=/dashboard/customer");
       return;
     }
 
@@ -94,47 +159,8 @@ export default function CustomerDashboardPage() {
     }
   }, [isPending, session, role, router]);
 
-  // Initial customer orders fetch
-  useEffect(() => {
-    if (isPending || !session || role !== "customer") {
-      return;
-    }
-
-    let isMounted = true;
-
-    const loadOrders = async () => {
-      try {
-        const data = await fetchCustomerDashboardData();
-
-        if (!isMounted) return;
-
-        setOrders(data.orders);
-        setTotalOrders(data.totalOrders);
-        setOrdersError("");
-      } catch (error) {
-        if (!isMounted) return;
-
-        setOrdersError(
-          error instanceof Error
-            ? error.message
-            : "Failed to load orders."
-        );
-      } finally {
-        if (isMounted) {
-          setOrdersLoading(false);
-        }
-      }
-    };
-
-    void loadOrders();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [isPending, session, role]);
-
-  // Retry loading orders
-  const handleRetry = useCallback(async () => {
+  // Fetch customer orders
+  const loadOrders = useCallback(async () => {
     try {
       setOrdersLoading(true);
       setOrdersError("");
@@ -154,6 +180,135 @@ export default function CustomerDashboardPage() {
     }
   }, []);
 
+  // Fetch profile, cart count and wishlist count
+  const loadDashboardDetails = useCallback(async () => {
+    try {
+      setDashboardLoading(true);
+      setDashboardError("");
+
+      const [profileResponse, cartResponse, wishlistResponse] =
+        await Promise.allSettled([
+          fetch(`${API_URL}/api/users/me`, {
+            credentials: "include",
+            cache: "no-store",
+          }),
+
+          fetch(`${API_URL}/api/cart/count`, {
+            credentials: "include",
+            cache: "no-store",
+          }),
+
+          fetch(`${API_URL}/api/wishlist`, {
+            credentials: "include",
+            cache: "no-store",
+          }),
+        ]);
+
+      let hasError = false;
+
+      // Profile
+      if (profileResponse.status === "fulfilled") {
+        const response = profileResponse.value;
+
+        if (response.ok) {
+          const data = await response.json();
+          setProfile(data.user || null);
+        } else {
+          hasError = true;
+        }
+      } else {
+        hasError = true;
+      }
+
+      // Cart count
+      if (cartResponse.status === "fulfilled") {
+        const response = cartResponse.value;
+
+        if (response.ok) {
+          const data = await response.json();
+
+          setCartCount(
+            Number(data?.data?.totalItems ?? 0)
+          );
+        } else {
+          hasError = true;
+        }
+      } else {
+        hasError = true;
+      }
+
+      // Wishlist count
+      if (wishlistResponse.status === "fulfilled") {
+        const response = wishlistResponse.value;
+
+        if (response.ok) {
+          const data: WishlistResponse = await response.json();
+
+          setWishlistCount(getWishlistCount(data));
+        } else {
+          hasError = true;
+        }
+      } else {
+        hasError = true;
+      }
+
+      if (hasError) {
+        setDashboardError(
+          "Some dashboard information could not be loaded."
+        );
+      }
+    } catch (error) {
+      setDashboardError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load dashboard information."
+      );
+    } finally {
+      setDashboardLoading(false);
+    }
+  }, []);useEffect(() => {
+  if (isPending || !session || role !== "customer") {
+    return;
+  }
+
+  const timer = window.setTimeout(() => {
+    void loadOrders();
+    void loadDashboardDetails();
+  }, 0);
+
+  return () => {
+    window.clearTimeout(timer);
+  };
+}, [
+  isPending,
+  session,
+  role,
+  loadOrders,
+  loadDashboardDetails,
+]);
+
+  // Listen for cart updates
+  useEffect(() => {
+    const handleCartUpdate = () => {
+      void loadDashboardDetails();
+    };
+
+    window.addEventListener("cart-updated", handleCartUpdate);
+
+    return () => {
+      window.removeEventListener(
+        "cart-updated",
+        handleCartUpdate
+      );
+    };
+  }, [loadDashboardDetails]);
+
+  // Retry all dashboard data
+  const handleRetry = useCallback(() => {
+    void loadOrders();
+    void loadDashboardDetails();
+  }, [loadOrders, loadDashboardDetails]);
+
   // Loading and authentication state
   if (isPending || !session || role !== "customer") {
     return (
@@ -168,8 +323,12 @@ export default function CustomerDashboardPage() {
     );
   }
 
-  const firstLetter =
-    user?.name?.charAt(0).toUpperCase() || "U";
+  const displayName = profile?.name || user?.name || "Customer";
+  const email = profile?.email || user?.email || "";
+  const phoneNumber = profile?.phoneNumber || "Not provided";
+  const profileImage = profile?.image || "";
+
+  const firstLetter = displayName.charAt(0).toUpperCase() || "U";
 
   // Dashboard statistics
   const stats = [
@@ -182,24 +341,24 @@ export default function CustomerDashboardPage() {
     },
     {
       title: "Wishlist",
-      value: "0",
+      value: dashboardLoading ? "..." : String(wishlistCount),
       description: "Saved products",
       icon: Heart,
-      href: "/dashboard/wishlist",
+      href: "/dashboard/customer/wishlist",
     },
     {
       title: "Cart Items",
-      value: "0",
+      value: dashboardLoading ? "..." : String(cartCount),
       description: "Items in your cart",
       icon: ShoppingCart,
-      href: "/cart",
+      href: "/dashboard/customer/cart",
     },
     {
       title: "Payments",
       value: "0",
       description: "Completed payments",
       icon: CreditCard,
-      href: "/dashboard/payments",
+      href: "/dashboard/customer/my-orders",
     },
   ];
 
@@ -214,13 +373,13 @@ export default function CustomerDashboardPage() {
       title: "My Wishlist",
       description: "View your saved products",
       icon: Heart,
-      href: "/dashboard/wishlist",
+      href: "/dashboard/customer/wishlist",
     },
     {
       title: "Shopping Cart",
       description: "Manage your cart items",
       icon: ShoppingCart,
-      href: "/cart",
+      href: "/dashboard/customer/cart",
     },
     {
       title: "My Profile",
@@ -266,7 +425,7 @@ export default function CustomerDashboardPage() {
               </p>
 
               <h2 className="mt-2 text-2xl font-bold sm:text-3xl">
-                Hello, {user?.name || "Customer"}!
+                Hello, {displayName}!
               </h2>
 
               <p className="mt-2 max-w-xl text-sm leading-6 text-green-50">
@@ -288,6 +447,22 @@ export default function CustomerDashboardPage() {
             </div>
           </CardContent>
         </Card>
+
+        {/* Dashboard error */}
+        {dashboardError && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
+            <span>{dashboardError}</span>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleRetry}
+            >
+              <RefreshCw className="mr-2 h-4 w-4" />
+              Refresh
+            </Button>
+          </div>
+        )}
 
         {/* Statistics */}
         <section>
@@ -516,6 +691,13 @@ export default function CustomerDashboardPage() {
             <CardContent className="space-y-5">
               <div className="flex items-center gap-4">
                 <Avatar className="h-14 w-14">
+                  {profileImage && (
+                    <AvatarImage
+                      src={profileImage}
+                      alt={displayName}
+                    />
+                  )}
+
                   <AvatarFallback className="bg-green-100 text-lg font-bold text-green-700">
                     {firstLetter}
                   </AvatarFallback>
@@ -523,11 +705,11 @@ export default function CustomerDashboardPage() {
 
                 <div>
                   <h3 className="font-semibold">
-                    {user?.name || "Customer"}
+                    {displayName}
                   </h3>
 
                   <p className="text-sm text-muted-foreground">
-                    {user?.email}
+                    {email}
                   </p>
                 </div>
               </div>
@@ -542,7 +724,7 @@ export default function CustomerDashboardPage() {
                       Full Name
                     </p>
                     <p className="text-sm font-medium">
-                      {user?.name || "Not provided"}
+                      {displayName}
                     </p>
                   </div>
                 </div>
@@ -553,8 +735,20 @@ export default function CustomerDashboardPage() {
                     <p className="text-xs text-muted-foreground">
                       Email Address
                     </p>
+                    <p className="break-all text-sm font-medium">
+                      {email}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <Phone className="h-5 w-5 text-muted-foreground" />
+                  <div>
+                    <p className="text-xs text-muted-foreground">
+                      Phone Number
+                    </p>
                     <p className="text-sm font-medium">
-                      {user?.email}
+                      {phoneNumber}
                     </p>
                   </div>
                 </div>
@@ -577,21 +771,31 @@ export default function CustomerDashboardPage() {
                     <p className="text-xs text-muted-foreground">
                       Account Type
                     </p>
-                    <p className="text-sm font-medium">
-                      Customer
+                    <p className="text-sm font-medium capitalize">
+                      {profile?.role || role}
                     </p>
                   </div>
                 </div>
               </div>
 
-              <div className="pt-2">
+              <div className="flex flex-wrap gap-3 pt-2">
                 <Button
                   variant="outline"
                   onClick={() =>
                     router.push("/dashboard/customer/profile")
                   }
                 >
+                  <Pencil className="mr-2 h-4 w-4" />
                   Edit Profile
+                </Button>
+
+                <Button
+                  variant="ghost"
+                  onClick={handleRetry}
+                  disabled={dashboardLoading || ordersLoading}
+                >
+                  <RefreshCw className="mr-2 h-4 w-4" />
+                  Refresh Dashboard
                 </Button>
               </div>
             </CardContent>

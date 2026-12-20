@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -15,6 +14,9 @@ import {
   ShieldCheck,
   AlertCircle,
   CheckCircle2,
+  Pencil,
+  X,
+  CalendarDays,
 } from "lucide-react";
 
 import { authClient } from "@/lib/auth-client";
@@ -49,16 +51,18 @@ export default function CustomerProfilePage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  const [isEditing, setIsEditing] = useState(false);
+
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  // Fetch current user's profile
+  // Fetch profile
   useEffect(() => {
     if (isPending) return;
 
     if (!session) {
       router.replace(
-        "/sign-in?callbackURL=/dashboard/customer/profile"
+        "/signIn?callbackURL=/dashboard/customer/profile"
       );
       return;
     }
@@ -107,7 +111,37 @@ export default function CustomerProfilePage() {
     };
   }, [isPending, session, router]);
 
-  // Select profile image
+  // Enter edit mode
+  const handleEdit = () => {
+    if (!profile) return;
+
+    setName(profile.name || "");
+    setPhoneNumber(profile.phoneNumber || "");
+    setPreviewImage(profile.image || "");
+    setSelectedImage(null);
+
+    setError("");
+    setSuccess("");
+
+    setIsEditing(true);
+  };
+
+  // Cancel editing
+  const handleCancel = () => {
+    if (!profile) return;
+
+    setName(profile.name || "");
+    setPhoneNumber(profile.phoneNumber || "");
+    setPreviewImage(profile.image || "");
+    setSelectedImage(null);
+
+    setError("");
+    setSuccess("");
+
+    setIsEditing(false);
+  };
+
+  // Select image
   const handleImageChange = (
     event: React.ChangeEvent<HTMLInputElement>
   ) => {
@@ -180,15 +214,12 @@ export default function CustomerProfilePage() {
     setSaving(true);
 
     try {
-      // Keep existing image URL if no new image is selected
       let imageUrl = profile?.image || "";
 
-      // Upload new image to ImgBB
       if (selectedImage) {
         imageUrl = await uploadImageToImgBB(selectedImage);
       }
 
-      // Send all profile information to backend
       const response = await fetch(`${API_URL}/api/users/me`, {
         method: "PATCH",
         headers: {
@@ -208,19 +239,22 @@ export default function CustomerProfilePage() {
         throw new Error(data.message || "Profile update failed.");
       }
 
-      // Update local profile state
       const updatedUser: UserProfile = {
         ...profile!,
         ...data.user,
-        image: data.user.image || imageUrl,
+        image: data.user?.image || imageUrl,
+        name: data.user?.name || name.trim(),
+        phoneNumber:
+          data.user?.phoneNumber ?? phoneNumber.trim(),
       };
 
       setProfile(updatedUser);
-      setName(updatedUser.name || "");
+      setName(updatedUser.name);
       setPhoneNumber(updatedUser.phoneNumber || "");
       setPreviewImage(updatedUser.image || "");
       setSelectedImage(null);
 
+      setIsEditing(false);
       setSuccess("Your profile has been updated successfully!");
     } catch (err) {
       setError(
@@ -262,6 +296,16 @@ export default function CustomerProfilePage() {
     );
   }
 
+  const displayName = profile.name || "Customer";
+
+  const joinedDate = profile.createdAt
+    ? new Date(profile.createdAt).toLocaleDateString("en-BD", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+    : "Not available";
+
   return (
     <div className="mx-auto w-full max-w-5xl space-y-6 p-4 md:p-6">
 
@@ -282,13 +326,30 @@ export default function CustomerProfilePage() {
           </h1>
 
           <p className="mt-1 text-sm text-gray-500">
-            Manage your personal information and account details.
+            View and manage your personal information.
           </p>
         </div>
 
-        <span className="rounded-full bg-green-100 px-4 py-2 text-sm font-medium capitalize text-green-700">
-          {profile.role || "Customer"}
-        </span>
+        {!isEditing ? (
+          <button
+            type="button"
+            onClick={handleEdit}
+            className="flex items-center gap-2 rounded-xl bg-green-600 px-5 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-green-700"
+          >
+            <Pencil size={17} />
+            Edit Profile
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={handleCancel}
+            disabled={saving}
+            className="flex items-center gap-2 rounded-xl border border-gray-300 bg-white px-5 py-3 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
+          >
+            <X size={17} />
+            Cancel Editing
+          </button>
+        )}
       </div>
 
       {/* Error */}
@@ -336,26 +397,46 @@ export default function CustomerProfilePage() {
                 )}
               </div>
 
-              <label className="mt-5 flex cursor-pointer items-center gap-2 rounded-lg border border-green-600 px-4 py-2 text-sm font-medium text-green-700 transition hover:bg-green-50">
-                <Camera size={17} />
-                Change Photo
+              {isEditing && (
+                <>
+                  <label className="mt-5 flex cursor-pointer items-center gap-2 rounded-lg border border-green-600 px-4 py-2 text-sm font-medium text-green-700 transition hover:bg-green-50">
+                    <Camera size={17} />
+                    Change Photo
 
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handleImageChange}
-                  className="hidden"
-                />
-              </label>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleImageChange}
+                      className="hidden"
+                    />
+                  </label>
 
-              <p className="mt-3 text-center text-xs text-gray-400">
-                JPG, PNG or WebP. Maximum 5MB.
-              </p>
+                  <p className="mt-3 text-center text-xs text-gray-400">
+                    JPG, PNG or WebP. Maximum 5MB.
+                  </p>
+                </>
+              )}
+
+              {!isEditing && (
+                <>
+                  <h3 className="mt-4 text-lg font-bold text-gray-900">
+                    {displayName}
+                  </h3>
+
+                  <p className="mt-1 text-sm text-gray-500">
+                    {profile.email}
+                  </p>
+
+                  <span className="mt-3 rounded-full bg-green-100 px-4 py-1.5 text-xs font-semibold capitalize text-green-700">
+                    {profile.role || "Customer"}
+                  </span>
+                </>
+              )}
             </div>
           </div>
 
           {/* Profile Information */}
-          <div className="space-y-5 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm lg:col-span-2">
+          <div className="space-y-6 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm lg:col-span-2">
 
             <h2 className="font-semibold text-gray-900">
               Personal Information
@@ -367,19 +448,28 @@ export default function CustomerProfilePage() {
                 Full Name
               </label>
 
-              <div className="relative">
-                <UserRound className="absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-gray-400" />
+              {isEditing ? (
+                <div className="relative">
+                  <UserRound className="absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-gray-400" />
 
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Enter your full name"
-                  required
-                  minLength={2}
-                  className="w-full rounded-lg border border-gray-300 py-3 pr-4 pl-11 text-sm outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-100"
-                />
-              </div>
+                  <input
+                    type="text"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Enter your full name"
+                    required
+                    minLength={2}
+                    className="w-full rounded-lg border border-gray-300 py-3 pr-4 pl-11 text-sm outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-100"
+                  />
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 rounded-lg border border-gray-100 bg-gray-50 p-3">
+                  <UserRound size={19} className="text-green-600" />
+                  <span className="text-sm font-medium text-gray-800">
+                    {profile.name || "Not provided"}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Email */}
@@ -388,15 +478,11 @@ export default function CustomerProfilePage() {
                 Email Address
               </label>
 
-              <div className="relative">
-                <Mail className="absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-gray-400" />
-
-                <input
-                  type="email"
-                  value={profile.email}
-                  readOnly
-                  className="w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-50 py-3 pr-4 pl-11 text-sm text-gray-500 outline-none"
-                />
+              <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                <Mail size={19} className="text-green-600" />
+                <span className="break-all text-sm text-gray-700">
+                  {profile.email}
+                </span>
               </div>
 
               <p className="mt-1 text-xs text-gray-400">
@@ -410,17 +496,26 @@ export default function CustomerProfilePage() {
                 Phone Number
               </label>
 
-              <div className="relative">
-                <Phone className="absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-gray-400" />
+              {isEditing ? (
+                <div className="relative">
+                  <Phone className="absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-gray-400" />
 
-                <input
-                  type="tel"
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                  placeholder="Enter your phone number"
-                  className="w-full rounded-lg border border-gray-300 py-3 pr-4 pl-11 text-sm outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-100"
-                />
-              </div>
+                  <input
+                    type="tel"
+                    value={phoneNumber}
+                    onChange={(e) => setPhoneNumber(e.target.value)}
+                    placeholder="Enter your phone number"
+                    className="w-full rounded-lg border border-gray-300 py-3 pr-4 pl-11 text-sm outline-none transition focus:border-green-500 focus:ring-2 focus:ring-green-100"
+                  />
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 rounded-lg border border-gray-100 bg-gray-50 p-3">
+                  <Phone size={19} className="text-green-600" />
+                  <span className="text-sm font-medium text-gray-800">
+                    {profile.phoneNumber || "Not provided"}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Role */}
@@ -430,10 +525,7 @@ export default function CustomerProfilePage() {
               </label>
 
               <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
-                <ShieldCheck
-                  className="text-green-600"
-                  size={20}
-                />
+                <ShieldCheck className="text-green-600" size={20} />
 
                 <span className="text-sm font-medium capitalize text-gray-700">
                   {profile.role || "Customer"}
@@ -441,32 +533,59 @@ export default function CustomerProfilePage() {
               </div>
             </div>
 
-            {/* Save */}
-            <div className="flex justify-end border-t border-gray-100 pt-5">
-              <button
-                type="submit"
-                disabled={saving}
-                className="flex items-center justify-center gap-2 rounded-lg bg-green-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {saving ? (
-                  <>
-                    <Loader2
-                      size={18}
-                      className="animate-spin"
-                    />
-                    Saving...
-                  </>
-                ) : (
-                  <>
-                    <Save size={18} />
-                    Save Changes
-                  </>
-                )}
-              </button>
+            {/* Account Created */}
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-700">
+                Member Since
+              </label>
+
+              <div className="flex items-center gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3">
+                <CalendarDays className="text-green-600" size={20} />
+
+                <span className="text-sm font-medium text-gray-700">
+                  {joinedDate}
+                </span>
+              </div>
             </div>
+
+            {/* Save and Cancel */}
+            {isEditing && (
+              <div className="flex flex-col-reverse justify-end gap-3 border-t border-gray-100 pt-5 sm:flex-row">
+
+                <button
+                  type="button"
+                  onClick={handleCancel}
+                  disabled={saving}
+                  className="flex items-center justify-center gap-2 rounded-lg border border-gray-300 px-6 py-3 text-sm font-semibold text-gray-700 transition hover:bg-gray-50 disabled:opacity-50"
+                >
+                  <X size={18} />
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="flex items-center justify-center gap-2 rounded-lg bg-green-600 px-6 py-3 text-sm font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {saving ? (
+                    <>
+                      <Loader2 size={18} className="animate-spin" />
+                      Saving...
+                    </>
+                  ) : (
+                    <>
+                      <Save size={18} />
+                      Save Changes
+                    </>
+                  )}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </form>
     </div>
   );
 }
+
+

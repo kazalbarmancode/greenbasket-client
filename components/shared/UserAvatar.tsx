@@ -51,9 +51,9 @@ export default function UserAvatar({
 
   // Role-based Dashboard
   const dashboardRoutes: Record<string, string> = {
-    admin: "/admin/dashboard",
-    store_manager: "/manager/dashboard",
-    customer: "/dashboard",
+    admin: "/dashboard/admin",
+    store_manager: "/dashboard/manager",
+    customer: "/dashboard/customer",
   };
 
   const dashboardHref =
@@ -107,7 +107,7 @@ export default function UserAvatar({
 
         {/* Profile */}
         <DropdownMenuItem
-          onClick={() => router.push("/profile")}
+          onClick={() => router.push("/dashboard/customer/profile")}
         >
           <User className="mr-2 h-4 w-4" />
           My Profile
@@ -115,7 +115,7 @@ export default function UserAvatar({
 
         {/* Settings */}
         <DropdownMenuItem
-          onClick={() => router.push("/settings")}
+          onClick={() => router.push("/dashboard/customer/settings")}
         >
           <Settings className="mr-2 h-4 w-4" />
           Settings

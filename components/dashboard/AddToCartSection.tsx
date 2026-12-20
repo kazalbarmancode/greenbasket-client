@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useState } from "react";
@@ -9,20 +8,22 @@ import {
   Loader2,
 } from "lucide-react";
 
-import type { Product } from "@/types/product";
 import { useRouter } from "next/navigation";
+import type { Product } from "@/types/product";
 
 interface Props {
   product: Product;
 }
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
+const CART_URL = "/dashboard/customer/cart";
 
 export default function AddToCartSection({ product }: Props) {
   const [quantity, setQuantity] = useState(1);
   const [message, setMessage] = useState("");
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(false);
+
   const router = useRouter();
 
   const hasDiscount =
@@ -40,6 +41,7 @@ export default function AddToCartSection({ product }: Props) {
     ? (product.price - unitPrice) * quantity
     : 0;
 
+  // Add product to cart
   const handleAddToCart = async () => {
     if (!API_URL) {
       setError(true);
@@ -66,23 +68,29 @@ export default function AddToCartSection({ product }: Props) {
 
       const result = await response.json();
 
+      // Redirect to login if unauthorized
       if (response.status === 401) {
         const callbackURL = `/shop/${product.slug}`;
 
-       router.push(
-  `/sign-in?callbackURL=${encodeURIComponent(callbackURL)}`
-);
+        router.push(
+          `/signIn?callbackURL=${encodeURIComponent(callbackURL)}`
+        );
+
         return;
       }
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || "Failed to add product");
+        throw new Error(
+          result.message || "Failed to add product to cart."
+        );
       }
 
-      setMessage("Product added to cart successfully!");
-
-      // Notify Navbar and other cart components
+      // Notify Navbar to update cart count
       window.dispatchEvent(new Event("cart-updated"));
+
+      // Redirect to Cart Page after successful addition
+      router.push(CART_URL);
+      router.refresh();
     } catch (err) {
       setError(true);
 
@@ -98,6 +106,7 @@ export default function AddToCartSection({ product }: Props) {
 
   return (
     <div className="mt-8 space-y-5">
+
       {/* Quantity Selector */}
       <div>
         <p className="mb-3 text-sm font-semibold text-slate-700">
@@ -106,6 +115,7 @@ export default function AddToCartSection({ product }: Props) {
 
         <div className="flex items-center gap-4">
           <div className="flex items-center overflow-hidden rounded-xl border border-slate-200">
+
             <button
               type="button"
               onClick={() => {
@@ -135,6 +145,7 @@ export default function AddToCartSection({ product }: Props) {
             >
               <Plus size={17} />
             </button>
+
           </div>
 
           <span className="text-sm text-slate-500">
@@ -145,6 +156,7 @@ export default function AddToCartSection({ product }: Props) {
 
       {/* Price Summary */}
       <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5">
+
         <div className="flex justify-between text-sm text-slate-600">
           <span>Price per unit</span>
           <span>৳{unitPrice.toFixed(2)}</span>
@@ -177,7 +189,7 @@ export default function AddToCartSection({ product }: Props) {
         </div>
       </div>
 
-      {/* Add to Cart */}
+      {/* Add to Cart Button */}
       <button
         type="button"
         onClick={handleAddToCart}
@@ -201,6 +213,7 @@ export default function AddToCartSection({ product }: Props) {
         )}
       </button>
 
+      {/* Error Message */}
       {message && (
         <p
           className={`text-center text-sm font-medium ${
@@ -210,6 +223,9 @@ export default function AddToCartSection({ product }: Props) {
           {message}
         </p>
       )}
+
     </div>
   );
 }
+
+
