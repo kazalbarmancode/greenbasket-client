@@ -105,3 +105,8 @@ export const deactivateStore = (storeId: string) =>
   storeRequest<{ message: string }>(`/${storeId}/deactivate`, {
     method: "PATCH",
   });
+// Activate store (Admin)
+export const activateStore = (storeId: string) =>
+  storeRequest<{ message: string }>(`/${storeId}/activate`, {
+    method: "PATCH",
+  });
