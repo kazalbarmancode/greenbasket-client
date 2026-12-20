@@ -1,69 +1,70 @@
+"use client"
 
-"use client";
+import { useEffect, useState } from "react"
+import { Search, SlidersHorizontal, X } from "lucide-react"
 
-import { useEffect, useState } from "react";
-import { Search, SlidersHorizontal, X } from "lucide-react";
+import type { Product } from "@/types/product"
+import { getAllProducts } from "@/lib/product-api"
+import ProductCard from "../dashboard/ProductCard"
+import { useRouter } from "next/navigation"
 
-import type { Product } from "@/types/product";
-import { getAllProducts } from "@/lib/product-api";
-import ProductCard from "../dashboard/ProductCard";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
-const PRODUCTS_PER_PAGE = 8;
+const API_URL = process.env.NEXT_PUBLIC_API_URL
+const PRODUCTS_PER_PAGE = 8
 
 type Category = {
-  _id: string;
-  name: string;
-  slug: string;
-  isActive: boolean;
-};
+  _id: string
+  name: string
+  slug: string
+  isActive: boolean
+}
 
 type WishlistItem = {
-  productId: string;
-};
+  productId: string
+}
 
 const INITIAL_PAGINATION = {
   total: 0,
   page: 1,
   limit: PRODUCTS_PER_PAGE,
   totalPages: 0,
-};
+}
 
 export default function ShopProducts() {
   // Products
-  const [products, setProducts] = useState<Product[]>([]);
+  const [products, setProducts] = useState<Product[]>([])
+  const router = useRouter()
 
   // Categories
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [categoryLoading, setCategoryLoading] = useState(true);
-  const [categoryError, setCategoryError] = useState("");
+  const [categories, setCategories] = useState<Category[]>([])
+  const [categoryLoading, setCategoryLoading] = useState(true)
+  const [categoryError, setCategoryError] = useState("")
 
   // Filters
-  const [search, setSearch] = useState("");
-  const [category, setCategory] = useState("all");
-  const [minPrice, setMinPrice] = useState("");
-  const [maxPrice, setMaxPrice] = useState("");
-  const [inStockOnly, setInStockOnly] = useState(false);
-  const [sortBy, setSortBy] = useState("newest");
+  const [search, setSearch] = useState("")
+  const [category, setCategory] = useState("all")
+  const [minPrice, setMinPrice] = useState("")
+  const [maxPrice, setMaxPrice] = useState("")
+  const [inStockOnly, setInStockOnly] = useState(false)
+  const [sortBy, setSortBy] = useState("newest")
 
   // Pagination
-  const [pagination, setPagination] = useState(INITIAL_PAGINATION);
+  const [pagination, setPagination] = useState(INITIAL_PAGINATION)
 
   const [pageState, setPageState] = useState({
     page: 1,
     filterKey: "",
-  });
+  })
 
   // Loading and Error
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const [retryKey, setRetryKey] = useState(0);
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState("")
+  const [retryKey, setRetryKey] = useState(0)
 
   // Wishlist
-  const [wishlistIds, setWishlistIds] = useState<string[]>([]);
-  const [wishlistLoadingId, setWishlistLoadingId] = useState("");
-  const [wishlistMessage, setWishlistMessage] = useState("");
-  const [wishlistError, setWishlistError] = useState("");
+  const [wishlistIds, setWishlistIds] = useState<string[]>([])
+  const [wishlistLoadingId, setWishlistLoadingId] = useState("")
+  const [wishlistMessage, setWishlistMessage] = useState("")
+  const [wishlistError, setWishlistError] = useState("")
 
   // Filter Key
   const filterKey = JSON.stringify({
@@ -73,73 +74,67 @@ export default function ShopProducts() {
     maxPrice,
     inStockOnly,
     sortBy,
-  });
+  })
 
-  const currentPage =
-    pageState.filterKey === filterKey ? pageState.page : 1;
+  const currentPage = pageState.filterKey === filterKey ? pageState.page : 1
 
   // Fetch Categories
   useEffect(() => {
-    let active = true;
+    let active = true
 
     const fetchCategories = async () => {
       try {
         if (!API_URL) {
-          throw new Error("API URL is not configured.");
+          throw new Error("API URL is not configured.")
         }
 
-        const response = await fetch(
-          `${API_URL}/api/categories`,
-          { cache: "no-store" }
-        );
+        const response = await fetch(`${API_URL}/api/categories`, {
+          cache: "no-store",
+        })
 
-        const result = await response.json();
+        const result = await response.json()
 
         if (!response.ok || !result.success) {
-          throw new Error(
-            result.message || "Failed to fetch categories."
-          );
+          throw new Error(result.message || "Failed to fetch categories.")
         }
 
         if (!Array.isArray(result.data)) {
-          throw new Error("Invalid categories API response.");
+          throw new Error("Invalid categories API response.")
         }
 
         if (active) {
-          setCategories(result.data);
-          setCategoryError("");
+          setCategories(result.data)
+          setCategoryError("")
         }
       } catch (err) {
-        if (!active) return;
+        if (!active) return
 
-        console.error("Categories API Error:", err);
+        console.error("Categories API Error:", err)
 
         setCategoryError(
-          err instanceof Error
-            ? err.message
-            : "Failed to load categories."
-        );
+          err instanceof Error ? err.message : "Failed to load categories."
+        )
       } finally {
         if (active) {
-          setCategoryLoading(false);
+          setCategoryLoading(false)
         }
       }
-    };
+    }
 
-    void fetchCategories();
+    void fetchCategories()
 
     return () => {
-      active = false;
-    };
-  }, []);
+      active = false
+    }
+  }, [])
 
   // Fetch Products
   useEffect(() => {
-    let active = true;
+    let active = true
 
     const fetchProducts = async () => {
-      setLoading(true);
-      setError("");
+      setLoading(true)
+      setError("")
 
       try {
         const result = await getAllProducts({
@@ -147,55 +142,51 @@ export default function ShopProducts() {
           limit: PRODUCTS_PER_PAGE,
           search: search.trim() || undefined,
           category,
-          minPrice:
-            minPrice !== "" ? Number(minPrice) : undefined,
-          maxPrice:
-            maxPrice !== "" ? Number(maxPrice) : undefined,
+          minPrice: minPrice !== "" ? Number(minPrice) : undefined,
+          maxPrice: maxPrice !== "" ? Number(maxPrice) : undefined,
           inStockOnly,
           sortBy: sortBy === "name" ? "name-asc" : sortBy,
-        });
+        })
 
-        if (!active) return;
+        if (!active) return
 
         if (!result || !Array.isArray(result.data)) {
-          throw new Error("Invalid products API response.");
+          throw new Error("Invalid products API response.")
         }
 
         if (!result.pagination) {
-          throw new Error("Pagination data is missing.");
+          throw new Error("Pagination data is missing.")
         }
 
-        setProducts(result.data);
-        setPagination(result.pagination);
+        setProducts(result.data)
+        setPagination(result.pagination)
       } catch (err) {
-        if (!active) return;
+        if (!active) return
 
-        console.error("Shop Products Error:", err);
+        console.error("Shop Products Error:", err)
 
         setError(
-          err instanceof Error
-            ? err.message
-            : "Failed to load products."
-        );
+          err instanceof Error ? err.message : "Failed to load products."
+        )
 
-        setProducts([]);
-        setPagination(INITIAL_PAGINATION);
+        setProducts([])
+        setPagination(INITIAL_PAGINATION)
       } finally {
         if (active) {
-          setLoading(false);
+          setLoading(false)
         }
       }
-    };
+    }
 
     const timer = setTimeout(
       () => void fetchProducts(),
       search.trim() ? 350 : 0
-    );
+    )
 
     return () => {
-      active = false;
-      clearTimeout(timer);
-    };
+      active = false
+      clearTimeout(timer)
+    }
   }, [
     currentPage,
     search,
@@ -205,52 +196,50 @@ export default function ShopProducts() {
     inStockOnly,
     sortBy,
     retryKey,
-  ]);
-// Fetch Wishlist
-useEffect(() => {
-  let active = true;
+  ])
+  // Fetch Wishlist
+  useEffect(() => {
+    let active = true
 
-  const loadWishlist = async () => {
-    if (!API_URL) return;
+    const loadWishlist = async () => {
+      if (!API_URL) return
 
-    try {
-      const response = await fetch(`${API_URL}/api/wishlist`, {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-      });
+      try {
+        const response = await fetch(`${API_URL}/api/wishlist`, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        })
 
-      const result = await response.json();
+        const result = await response.json()
 
-      if (!active || !response.ok || !result.success) {
-        return;
+        if (!active || !response.ok || !result.success) {
+          return
+        }
+
+        const items: WishlistItem[] = result.data?.items || []
+
+        setWishlistIds(items.map((item) => String(item.productId)))
+      } catch (error) {
+        console.error("Wishlist Fetch Error:", error)
       }
-
-      const items: WishlistItem[] = result.data?.items || [];
-
-      setWishlistIds(
-        items.map((item) => String(item.productId))
-      );
-    } catch (error) {
-      console.error("Wishlist Fetch Error:", error);
     }
-  };
 
-  void loadWishlist();
+    void loadWishlist()
 
-  return () => {
-    active = false;
-  };
-}, []);
+    return () => {
+      active = false
+    }
+  }, [])
   // Toggle Wishlist
   const handleToggleWishlist = async (productId: string) => {
-    if (!API_URL || wishlistLoadingId) return;
+    if (!API_URL || wishlistLoadingId) return
 
-    setWishlistLoadingId(productId);
-    setWishlistMessage("");
-    setWishlistError("");
+    setWishlistLoadingId(productId)
+    setWishlistMessage("")
+    setWishlistError("")
 
-    const alreadyAdded = wishlistIds.includes(productId);
+    const alreadyAdded = wishlistIds.includes(productId)
 
     try {
       const response = await fetch(
@@ -269,87 +258,87 @@ useEffect(() => {
                 body: JSON.stringify({ productId }),
               }),
         }
-      );
+      )
 
-      const result = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || "Wishlist update failed."
-        );
+      const result = await response.json()
+      // Blocked or unauthenticated user
+      if (response.status === 401 || response.status === 403) {
+        router.replace("/account-blocked")
+        return
       }
 
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Wishlist update failed.")
+      }
       setWishlistIds((previous) =>
         alreadyAdded
           ? previous.filter((id) => id !== productId)
           : [...previous, productId]
-      );
+      )
 
       setWishlistMessage(
         alreadyAdded
           ? "Removed from Wishlist successfully."
           : "Added to Wishlist successfully."
-      );
+      )
     } catch (err) {
-      console.error("Wishlist Update Error:", err);
+      console.error("Wishlist Update Error:", err)
 
       setWishlistError(
-        err instanceof Error
-          ? err.message
-          : "Something went wrong."
-      );
+        err instanceof Error ? err.message : "Something went wrong."
+      )
     } finally {
-      setWishlistLoadingId("");
+      setWishlistLoadingId("")
     }
-  };
+  }
 
   // Change Page
   const changePage = (page: number) => {
-    if (page < 1 || page > pagination.totalPages) return;
+    if (page < 1 || page > pagination.totalPages) return
 
     setPageState({
       page,
       filterKey,
-    });
-  };
+    })
+  }
 
   // Retry Products
   const handleRetry = () => {
-    setRetryKey((previous) => previous + 1);
-  };
+    setRetryKey((previous) => previous + 1)
+  }
 
   // Retry Categories
   const handleCategoryRetry = () => {
-    window.location.reload();
-  };
+    window.location.reload()
+  }
 
   // Clear Filters
   const clearFilters = () => {
-    setSearch("");
-    setCategory("all");
-    setMinPrice("");
-    setMaxPrice("");
-    setInStockOnly(false);
-    setSortBy("newest");
+    setSearch("")
+    setCategory("all")
+    setMinPrice("")
+    setMaxPrice("")
+    setInStockOnly(false)
+    setSortBy("newest")
 
     setPageState({
       page: 1,
       filterKey: "",
-    });
-  };
+    })
+  }
 
   return (
     <div>
       {/* Search */}
       <div className="relative mb-6">
-        <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+        <Search className="absolute top-1/2 left-4 h-5 w-5 -translate-y-1/2 text-slate-400" />
 
         <input
           type="search"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search products, stores, categories..."
-          className="w-full rounded-xl border border-slate-200 bg-white py-4 pl-12 pr-4 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+          className="w-full rounded-xl border border-slate-200 bg-white py-4 pr-4 pl-12 text-sm transition outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
         />
       </div>
 
@@ -359,9 +348,7 @@ useEffect(() => {
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="h-5 w-5 text-emerald-600" />
 
-            <h3 className="font-semibold text-slate-900">
-              Filter Products
-            </h3>
+            <h3 className="font-semibold text-slate-900">Filter Products</h3>
           </div>
 
           <button
@@ -388,9 +375,7 @@ useEffect(() => {
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-emerald-500 disabled:cursor-wait disabled:bg-slate-100"
             >
               <option value="all">
-                {categoryLoading
-                  ? "Loading categories..."
-                  : "All Categories"}
+                {categoryLoading ? "Loading categories..." : "All Categories"}
               </option>
 
               {categories.map((item) => (
@@ -474,7 +459,6 @@ useEffect(() => {
             onChange={(e) => setInStockOnly(e.target.checked)}
             className="h-4 w-4 accent-emerald-600"
           />
-
           Show only available products
         </label>
       </div>
@@ -494,9 +478,7 @@ useEffect(() => {
 
       {/* Results Header */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-bold text-slate-900">
-          All Products
-        </h2>
+        <h2 className="text-xl font-bold text-slate-900">All Products</h2>
 
         <p className="text-sm text-slate-500">
           Showing {products.length} of {pagination.total} products
@@ -528,12 +510,8 @@ useEffect(() => {
               <ProductCard
                 key={product._id}
                 product={product}
-                isWishlisted={wishlistIds.includes(
-                  String(product._id)
-                )}
-                wishlistLoading={
-                  wishlistLoadingId === String(product._id)
-                }
+                isWishlisted={wishlistIds.includes(String(product._id))}
+                wishlistLoading={wishlistLoadingId === String(product._id)}
                 onToggleWishlist={handleToggleWishlist}
               />
             ))}
@@ -572,9 +550,7 @@ useEffect(() => {
 
               <button
                 type="button"
-                disabled={
-                  currentPage === pagination.totalPages || loading
-                }
+                disabled={currentPage === pagination.totalPages || loading}
                 onClick={() => changePage(currentPage + 1)}
                 className="rounded-lg border bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40"
               >
@@ -605,5 +581,5 @@ useEffect(() => {
         </div>
       )}
     </div>
-  );
+  )
 }

@@ -11,6 +11,7 @@ import {
   Loader2,
   AlertCircle,
   UserRound,
+  Trash2,
 } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -42,6 +43,7 @@ export default function AdminUsersPage() {
   const [roleFilter, setRoleFilter] = useState("all");
   const [updatingId, setUpdatingId] = useState("");
 
+  // Fetch Users
   const fetchUsers = useCallback(async () => {
     try {
       setLoading(true);
@@ -72,45 +74,53 @@ export default function AdminUsersPage() {
       setLoading(false);
     }
   }, []);
-useEffect(() => {
-  let isMounted = true;
 
-  const loadUsers = async () => {
-    try {
-      const response = await fetch(`${API_URL}/api/users`, {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-      });
+  // Initial Fetch
+  useEffect(() => {
+    let isMounted = true;
 
-      const result: UsersResponse = await response.json();
+    const loadUsers = async () => {
+      try {
+        if (!API_URL) {
+          throw new Error("API URL is not configured.");
+        }
 
-      if (!response.ok || !result.success) {
-        throw new Error(result.message || "Failed to load users.");
+        const response = await fetch(`${API_URL}/api/users`, {
+          method: "GET",
+          credentials: "include",
+          cache: "no-store",
+        });
+
+        const result: UsersResponse = await response.json();
+
+        if (!response.ok || !result.success) {
+          throw new Error(result.message || "Failed to load users.");
+        }
+
+        if (isMounted) {
+          setUsers(result.users || []);
+        }
+      } catch (err) {
+        if (isMounted) {
+          setError(
+            err instanceof Error ? err.message : "Something went wrong."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
       }
+    };
 
-      if (isMounted) {
-        setUsers(result.users || []);
-      }
-    } catch (err) {
-      if (isMounted) {
-        setError(
-          err instanceof Error ? err.message : "Something went wrong."
-        );
-      }
-    } finally {
-      if (isMounted) {
-        setLoading(false);
-      }
-    }
-  };
+    loadUsers();
 
-  loadUsers();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
-  return () => {
-    isMounted = false;
-  };
-}, []);
+  // Search and Role Filter
   const filteredUsers = useMemo(() => {
     return users.filter((user) => {
       const searchValue = search.toLowerCase();
@@ -126,12 +136,11 @@ useEffect(() => {
     });
   }, [users, search, roleFilter]);
 
+  // Change User Role
   const handleRoleChange = async (
     userId: string,
     role: UserRole
   ) => {
-    const previousUsers = users;
-
     try {
       setUpdatingId(userId);
       setError("");
@@ -160,7 +169,6 @@ useEffect(() => {
         )
       );
     } catch (err) {
-      setUsers(previousUsers);
       setError(
         err instanceof Error ? err.message : "Failed to update role."
       );
@@ -169,6 +177,7 @@ useEffect(() => {
     }
   };
 
+  // Block / Unblock User
   const handleBlockToggle = async (user: User) => {
     const nextBlockedStatus = !user.isBlocked;
 
@@ -212,6 +221,52 @@ useEffect(() => {
     }
   };
 
+  // Delete User
+  const handleDeleteUser = async (user: User) => {
+    const confirmed = window.confirm(
+      `Are you sure you want to permanently delete ${
+        user.name || user.email || "this user"
+      }?\n\nThis action cannot be undone.`
+    );
+
+    if (!confirmed) return;
+
+    try {
+      setUpdatingId(user._id);
+      setError("");
+
+      if (!API_URL) {
+        throw new Error("API URL is not configured.");
+      }
+
+      const response = await fetch(
+        `${API_URL}/api/users/${user._id}`,
+        {
+          method: "DELETE",
+          credentials: "include",
+        }
+      );
+
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || "Failed to delete user.");
+      }
+
+      // Remove deleted user from UI
+      setUsers((current) =>
+        current.filter((item) => item._id !== user._id)
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to delete user."
+      );
+    } finally {
+      setUpdatingId("");
+    }
+  };
+
+  // Statistics
   const totalUsers = users.length;
   const activeUsers = users.filter((user) => !user.isBlocked).length;
   const blockedUsers = users.filter((user) => user.isBlocked).length;
@@ -233,7 +288,7 @@ useEffect(() => {
 
           <button
             onClick={fetchUsers}
-            disabled={loading}
+            disabled={loading || !!updatingId}
             className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
           >
             <RefreshCw size={16} />
@@ -243,6 +298,7 @@ useEffect(() => {
 
         {/* Statistics */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
               <div>
@@ -284,9 +340,10 @@ useEffect(() => {
               </div>
             </div>
           </div>
+
         </div>
 
-        {/* Error */}
+        {/* Error Message */}
         {error && (
           <div className="flex items-start gap-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
             <AlertCircle size={20} className="shrink-0" />
@@ -296,6 +353,7 @@ useEffect(() => {
 
         {/* Search and Filter */}
         <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:flex-row">
+
           <div className="relative flex-1">
             <Search
               size={18}
@@ -318,12 +376,13 @@ useEffect(() => {
             <option value="all">All Roles</option>
             <option value="customer">Customer</option>
             <option value="store_manager">Store Manager</option>
-            <option value="admin">Admin</option>
           </select>
+
         </div>
 
         {/* Users Table */}
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+
           <div className="border-b border-slate-200 px-5 py-4">
             <h2 className="font-semibold text-slate-900">
               Registered Users
@@ -351,6 +410,7 @@ useEffect(() => {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-212.5 text-left text-sm">
+
                 <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                   <tr>
                     <th className="px-5 py-4 font-semibold">User</th>
@@ -362,10 +422,14 @@ useEffect(() => {
                 </thead>
 
                 <tbody className="divide-y divide-slate-100">
+
                   {filteredUsers.map((user) => (
                     <tr key={user._id} className="hover:bg-slate-50">
+
+                      {/* User Info */}
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">
+
                           {user.image ? (
                             // eslint-disable-next-line @next/next/no-img-element
                             <img
@@ -387,9 +451,11 @@ useEffect(() => {
                               {user.email || "No email"}
                             </p>
                           </div>
+
                         </div>
                       </td>
 
+                      {/* Role */}
                       <td className="px-5 py-4">
                         <select
                           value={user.role || "customer"}
@@ -411,6 +477,7 @@ useEffect(() => {
                         </select>
                       </td>
 
+                      {/* Status */}
                       <td className="px-5 py-4">
                         {user.isBlocked ? (
                           <span className="rounded-full bg-red-100 px-3 py-1 text-xs font-semibold text-red-700">
@@ -423,36 +490,69 @@ useEffect(() => {
                         )}
                       </td>
 
+                      {/* Joined Date */}
                       <td className="px-5 py-4 text-slate-500">
                         {user.createdAt
                           ? new Date(user.createdAt).toLocaleDateString()
                           : "N/A"}
                       </td>
 
+                      {/* Actions */}
                       <td className="px-5 py-4">
-                        <button
-                          onClick={() => handleBlockToggle(user)}
-                          disabled={
-                            updatingId === user._id ||
-                            user.role === "admin"
-                          }
-                          className={`rounded-lg px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                            user.isBlocked
-                              ? "bg-green-50 text-green-700 hover:bg-green-100"
-                              : "bg-red-50 text-red-700 hover:bg-red-100"
-                          }`}
-                        >
-                          {updatingId === user._id ? (
-                            <Loader2 size={15} className="animate-spin" />
-                          ) : user.isBlocked ? (
-                            "Unblock"
-                          ) : (
-                            "Block"
-                          )}
-                        </button>
+                        <div className="flex items-center gap-2">
+
+                          {/* Block / Unblock */}
+                          <button
+                            onClick={() => handleBlockToggle(user)}
+                            disabled={
+                              !!updatingId ||
+                              user.role === "admin"
+                            }
+                            className={`rounded-lg px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                              user.isBlocked
+                                ? "bg-green-50 text-green-700 hover:bg-green-100"
+                                : "bg-red-50 text-red-700 hover:bg-red-100"
+                            }`}
+                          >
+                            {updatingId === user._id ? (
+                              <Loader2
+                                size={15}
+                                className="animate-spin"
+                              />
+                            ) : user.isBlocked ? (
+                              "Unblock"
+                            ) : (
+                              "Block"
+                            )}
+                          </button>
+
+                          {/* Delete */}
+                          <button
+                            onClick={() => handleDeleteUser(user)}
+                            disabled={
+                              !!updatingId ||
+                              user.role === "admin"
+                            }
+                            title="Delete User"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {updatingId === user._id ? (
+                              <Loader2
+                                size={15}
+                                className="animate-spin"
+                              />
+                            ) : (
+                              <Trash2 size={15} />
+                            )}
+                            Delete
+                          </button>
+
+                        </div>
                       </td>
+
                     </tr>
                   ))}
+
                 </tbody>
               </table>
             </div>

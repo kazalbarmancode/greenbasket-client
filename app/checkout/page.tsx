@@ -15,6 +15,7 @@ import {
   CheckCircle2,
   Package,
   Truck,
+  CreditCard,
 } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -57,6 +58,8 @@ interface ShippingAddress {
   postalCode: string;
 }
 
+type PaymentMethod = "cod" | "stripe";
+
 export default function CheckoutPage() {
   const router = useRouter();
 
@@ -65,6 +68,9 @@ export default function CheckoutPage() {
   const [placingOrder, setPlacingOrder] = useState(false);
   const [error, setError] = useState("");
   const [createdOrders, setCreatedOrders] = useState<CreatedOrder[]>([]);
+
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethod>("cod");
 
   const [shippingAddress, setShippingAddress] =
     useState<ShippingAddress>({
@@ -75,6 +81,7 @@ export default function CheckoutPage() {
       postalCode: "",
     });
 
+  // Fetch Cart
   useEffect(() => {
     const fetchCart = async () => {
       try {
@@ -118,6 +125,7 @@ export default function CheckoutPage() {
     fetchCart();
   }, [router]);
 
+  // Shipping Input Handler
   const handleChange = (
     field: keyof ShippingAddress,
     value: string
@@ -128,6 +136,7 @@ export default function CheckoutPage() {
     }));
   };
 
+  // Place Order / Stripe Checkout
   const handlePlaceOrder = async (
     event: React.FormEvent<HTMLFormElement>
   ) => {
@@ -148,7 +157,7 @@ export default function CheckoutPage() {
           },
           credentials: "include",
           body: JSON.stringify({
-            paymentMethod: "cod",
+            paymentMethod,
             shippingAddress,
           }),
         }
@@ -167,7 +176,28 @@ export default function CheckoutPage() {
         throw new Error(result.message || "Failed to place order.");
       }
 
+      // Stripe Online Payment
+      if (paymentMethod === "stripe") {
+        const checkoutUrl = result.data?.checkoutUrl;
+
+        if (!checkoutUrl) {
+          throw new Error(
+            "Stripe checkout URL was not returned."
+          );
+        }
+
+        window.location.assign(checkoutUrl);
+        return;
+      }
+
+      // Cash on Delivery
       const orders: CreatedOrder[] = result.data;
+
+      if (!Array.isArray(orders) || orders.length === 0) {
+        throw new Error(
+          "Order was created, but no order data was returned."
+        );
+      }
 
       setCreatedOrders(orders);
 
@@ -181,6 +211,7 @@ export default function CheckoutPage() {
     }
   };
 
+  // Loading Screen
   if (loading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
@@ -189,8 +220,9 @@ export default function CheckoutPage() {
     );
   }
 
+  // COD Order Success Screen
   if (createdOrders.length > 0) {
-    const totalPaid = createdOrders.reduce(
+    const totalCOD = createdOrders.reduce(
       (sum, order) => sum + order.totalAmount,
       0
     );
@@ -224,6 +256,7 @@ export default function CheckoutPage() {
                 <span className="font-medium text-slate-600">
                   {order.orderNumber}
                 </span>
+
                 <span className="font-bold text-slate-900">
                   ৳{order.totalAmount.toFixed(2)}
                 </span>
@@ -232,8 +265,9 @@ export default function CheckoutPage() {
 
             <div className="mt-4 flex justify-between border-t border-slate-200 pt-4 font-bold">
               <span>Total COD Amount</span>
+
               <span className="text-emerald-600">
-                ৳{totalPaid.toFixed(2)}
+                ৳{totalCOD.toFixed(2)}
               </span>
             </div>
 
@@ -242,24 +276,35 @@ export default function CheckoutPage() {
             </p>
           </div>
 
-          <Link
-            href="/shop"
-            className="mt-7 inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-7 py-3 font-bold text-white transition hover:bg-emerald-700"
-          >
-            <ShoppingBag size={19} />
-            Continue Shopping
-          </Link>
+          <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
+            <Link
+              href="/shop"
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-7 py-3 font-bold text-white transition hover:bg-emerald-700"
+            >
+              <ShoppingBag size={19} />
+              Continue Shopping
+            </Link>
+
+            <Link
+              href="/dashboard/customer/orders"
+              className="inline-flex items-center justify-center rounded-xl border border-slate-200 px-7 py-3 font-bold text-slate-700 transition hover:bg-slate-50"
+            >
+              Customer Dashboard
+            </Link>
+          </div>
         </div>
       </main>
     );
   }
 
+  // Empty Cart / Error Screen
   if (!cart) {
     return (
       <div className="mx-auto max-w-5xl px-4 py-20 text-center">
         <p className="text-red-600">
           {error || "Unable to load your cart."}
         </p>
+
         <Link
           href="/cart"
           className="mt-5 inline-block font-semibold text-emerald-600"
@@ -276,6 +321,7 @@ export default function CheckoutPage() {
   return (
     <main className="min-h-screen bg-slate-50 py-10">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        {/* Back to Cart */}
         <Link
           href="/cart"
           className="mb-7 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-emerald-600"
@@ -284,15 +330,18 @@ export default function CheckoutPage() {
           Back to Cart
         </Link>
 
+        {/* Page Heading */}
         <div className="mb-8">
           <h1 className="text-3xl font-extrabold text-slate-900">
             Checkout
           </h1>
+
           <p className="mt-2 text-slate-500">
             Complete your delivery information to place your order.
           </p>
         </div>
 
+        {/* Error */}
         {error && (
           <div className="mb-6 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-600">
             {error}
@@ -303,8 +352,9 @@ export default function CheckoutPage() {
           onSubmit={handlePlaceOrder}
           className="grid gap-8 lg:grid-cols-[1fr_390px]"
         >
-          {/* Shipping Information */}
+          {/* Left Column */}
           <div className="space-y-7">
+            {/* Shipping Information */}
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
               <div className="mb-6 flex items-center gap-3">
                 <div className="rounded-xl bg-emerald-50 p-3">
@@ -315,6 +365,7 @@ export default function CheckoutPage() {
                   <h2 className="text-xl font-bold text-slate-900">
                     Shipping Information
                   </h2>
+
                   <p className="text-sm text-slate-500">
                     Where should we deliver your groceries?
                   </p>
@@ -322,6 +373,7 @@ export default function CheckoutPage() {
               </div>
 
               <div className="grid gap-5 sm:grid-cols-2">
+                {/* Full Name */}
                 <div className="sm:col-span-2">
                   <label
                     htmlFor="fullName"
@@ -335,6 +387,7 @@ export default function CheckoutPage() {
                       size={18}
                       className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
                     />
+
                     <input
                       id="fullName"
                       type="text"
@@ -349,6 +402,7 @@ export default function CheckoutPage() {
                   </div>
                 </div>
 
+                {/* Phone */}
                 <div className="sm:col-span-2">
                   <label
                     htmlFor="phone"
@@ -362,6 +416,7 @@ export default function CheckoutPage() {
                       size={18}
                       className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
                     />
+
                     <input
                       id="phone"
                       type="tel"
@@ -376,6 +431,7 @@ export default function CheckoutPage() {
                   </div>
                 </div>
 
+                {/* Address */}
                 <div className="sm:col-span-2">
                   <label
                     htmlFor="address"
@@ -397,6 +453,7 @@ export default function CheckoutPage() {
                   />
                 </div>
 
+                {/* City */}
                 <div>
                   <label
                     htmlFor="city"
@@ -418,6 +475,7 @@ export default function CheckoutPage() {
                   />
                 </div>
 
+                {/* Postal Code */}
                 <div>
                   <label
                     htmlFor="postalCode"
@@ -446,32 +504,95 @@ export default function CheckoutPage() {
                 Payment Method
               </h2>
 
-              <div className="mt-5 flex items-center gap-4 rounded-xl border-2 border-emerald-500 bg-emerald-50 p-5">
-                <div className="rounded-xl bg-white p-3">
-                  <Truck size={25} className="text-emerald-600" />
-                </div>
+              <p className="mt-2 text-sm text-slate-500">
+                Choose how you want to pay for your groceries.
+              </p>
 
-                <div className="flex-1">
-                  <h3 className="font-bold text-slate-900">
-                    Cash on Delivery
-                  </h3>
-                  <p className="mt-1 text-sm text-slate-600">
-                    Pay when your groceries arrive.
-                  </p>
-                </div>
+              <div className="mt-5 space-y-4">
+                {/* Cash on Delivery */}
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("cod")}
+                  aria-pressed={paymentMethod === "cod"}
+                  className={`flex w-full items-center gap-4 rounded-xl border-2 p-5 text-left transition ${
+                    paymentMethod === "cod"
+                      ? "border-emerald-500 bg-emerald-50"
+                      : "border-slate-200 hover:border-emerald-300"
+                  }`}
+                >
+                  <div className="rounded-xl bg-white p-3">
+                    <Truck
+                      size={25}
+                      className="text-emerald-600"
+                    />
+                  </div>
 
-                <CheckCircle2
-                  size={22}
-                  className="text-emerald-600"
-                />
+                  <div className="flex-1">
+                    <h3 className="font-bold text-slate-900">
+                      Cash on Delivery
+                    </h3>
+
+                    <p className="mt-1 text-sm text-slate-600">
+                      Pay when your groceries arrive.
+                    </p>
+                  </div>
+
+                  {paymentMethod === "cod" && (
+                    <CheckCircle2
+                      size={22}
+                      className="text-emerald-600"
+                    />
+                  )}
+                </button>
+
+                {/* Stripe Online Payment */}
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod("stripe")}
+                  aria-pressed={paymentMethod === "stripe"}
+                  className={`flex w-full items-center gap-4 rounded-xl border-2 p-5 text-left transition ${
+                    paymentMethod === "stripe"
+                      ? "border-emerald-500 bg-emerald-50"
+                      : "border-slate-200 hover:border-emerald-300"
+                  }`}
+                >
+                  <div className="rounded-xl bg-white p-3">
+                    <CreditCard
+                      size={25}
+                      className="text-blue-600"
+                    />
+                  </div>
+
+                  <div className="flex-1">
+                    <h3 className="font-bold text-slate-900">
+                      Online Payment
+                    </h3>
+
+                    <p className="mt-1 text-sm text-slate-600">
+                      Pay securely using Stripe Checkout.
+                    </p>
+
+                    <p className="mt-1 text-xs font-medium text-blue-600">
+                      Secure online payment
+                    </p>
+                  </div>
+
+                  {paymentMethod === "stripe" && (
+                    <CheckCircle2
+                      size={22}
+                      className="text-emerald-600"
+                    />
+                  )}
+                </button>
               </div>
             </section>
           </div>
 
-          {/* Order Summary */}
+          {/* Right Column - Order Summary */}
           <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:sticky lg:top-24">
             <div className="flex items-center gap-2">
               <Package size={21} className="text-emerald-600" />
+
               <h2 className="text-xl font-bold text-slate-900">
                 Your Order
               </h2>
@@ -481,6 +602,7 @@ export default function CheckoutPage() {
               {cart.totalItems} item(s) in your cart
             </p>
 
+            {/* Cart Items */}
             <div className="mt-6 max-h-72 space-y-4 overflow-y-auto">
               {cart.items.map((item) => (
                 <div
@@ -502,6 +624,7 @@ export default function CheckoutPage() {
                     <p className="line-clamp-1 text-sm font-semibold text-slate-800">
                       {item.name}
                     </p>
+
                     <p className="mt-1 text-xs text-slate-500">
                       Qty: {item.quantity} × ৳
                       {item.discountPrice.toFixed(2)}
@@ -515,6 +638,7 @@ export default function CheckoutPage() {
               ))}
             </div>
 
+            {/* Price Summary */}
             <div className="mt-6 space-y-4 border-t border-slate-200 pt-5 text-sm">
               <div className="flex justify-between text-slate-600">
                 <span>Subtotal</span>
@@ -523,7 +647,9 @@ export default function CheckoutPage() {
 
               <div className="flex justify-between text-emerald-600">
                 <span>Discount</span>
-                <span>-৳{cart.totalDiscount.toFixed(2)}</span>
+                <span>
+                  -৳{cart.totalDiscount.toFixed(2)}
+                </span>
               </div>
 
               <div className="flex justify-between text-slate-600">
@@ -533,6 +659,7 @@ export default function CheckoutPage() {
 
               <div className="flex justify-between border-t border-slate-200 pt-4 text-lg font-extrabold text-slate-900">
                 <span>Estimated Total</span>
+
                 <span className="text-emerald-600">
                   ৳{estimatedTotal.toFixed(2)}
                 </span>
@@ -544,6 +671,7 @@ export default function CheckoutPage() {
               </p>
             </div>
 
+            {/* Submit Button */}
             <button
               type="submit"
               disabled={placingOrder}
@@ -552,12 +680,19 @@ export default function CheckoutPage() {
               {placingOrder ? (
                 <>
                   <Loader2 size={20} className="animate-spin" />
-                  Placing Order...
+                  Processing...
                 </>
               ) : (
                 <>
-                  Place Order
-                  <ShoppingBag size={19} />
+                  {paymentMethod === "stripe"
+                    ? "Pay Now"
+                    : "Place Order"}
+
+                  {paymentMethod === "stripe" ? (
+                    <CreditCard size={19} />
+                  ) : (
+                    <ShoppingBag size={19} />
+                  )}
                 </>
               )}
             </button>

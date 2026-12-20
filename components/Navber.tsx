@@ -31,55 +31,61 @@ export default function Navbar() {
     (user as typeof user & { role?: string })?.role || "customer";
 
   const isCustomer = Boolean(user && userRole === "customer");
+// Fetch cart count
+const fetchCartCount = useCallback(async () => {
+  if (isPending || !userId || userRole !== "customer") {
+    setCartCount(0);
+    return;
+  }
 
-  // Fetch cart count
-  const fetchCartCount = useCallback(async () => {
-    if (isPending || !userId || userRole !== "customer") {
+  if (!API_URL) {
+    console.error("NEXT_PUBLIC_API_URL is not configured.");
+    return;
+  }
+
+  try {
+    const response = await fetch(`${API_URL}/api/cart/count`, {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+    });
+
+    const responseText = await response.text();
+
+    // Unauthorized or blocked user
+    if (response.status === 401 || response.status === 403) {
+      setCartCount(0);
       return;
     }
 
-    if (!API_URL) {
-      console.error("NEXT_PUBLIC_API_URL is not configured.");
+    if (!response.ok) {
+      console.error("Cart Count API Error:", {
+        status: response.status,
+        response: responseText,
+      });
       return;
     }
+
+    let result;
 
     try {
-      const response = await fetch(`${API_URL}/api/cart/count`, {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-      });
-
-      const responseText = await response.text();
-
-      if (!response.ok) {
-        console.error("Cart Count API Error:", {
-          status: response.status,
-          response: responseText,
-        });
-        return;
-      }
-
-      let result;
-
-      try {
-        result = JSON.parse(responseText);
-      } catch {
-        console.error("Invalid Cart Count API response:", responseText);
-        return;
-      }
-
-      if (result.success) {
-        setCartCount(
-          Math.max(0, Number(result.data?.totalItems) || 0)
-        );
-      } else {
-        console.error("Cart Count Failed:", result.message);
-      }
-    } catch (error) {
-      console.error("Failed to fetch cart count:", error);
+      result = JSON.parse(responseText);
+    } catch {
+      console.error("Invalid Cart Count API response:", responseText);
+      return;
     }
-  }, [userId, userRole, isPending]);
+
+    if (result.success) {
+      setCartCount(
+        Math.max(0, Number(result.data?.totalItems) || 0)
+      );
+    } else {
+      setCartCount(0);
+    }
+  } catch (error) {
+    console.error("Failed to fetch cart count:", error);
+  }
+}, [userId, userRole, isPending]);
 
   // Cart count effect
   useEffect(() => {
