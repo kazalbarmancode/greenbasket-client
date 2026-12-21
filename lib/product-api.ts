@@ -278,3 +278,106 @@ export async function getProductBySlug(
 
   return result.data as Product;
 }
+// ===============================
+// Store Manager Product API
+// ===============================
+
+export interface ManagerProductInput {
+  name: string;
+  slug: string;
+  description: string;
+  image: string;
+  categoryId: string;
+  price: number;
+  discountPrice?: number | null;
+  unit: string;
+  stock: number;
+}
+
+interface ManagerProductsResponse {
+  success: boolean;
+  message: string;
+  data: Product[];
+}
+
+interface ManagerProductResponse {
+  success: boolean;
+  message: string;
+  data?: Product;
+}
+
+// Get products of manager's own store
+export const getManagerProducts = async (): Promise<Product[]> => {
+  const response = await fetch(
+    `${API_URL}/api/products/manager/my-store`,
+    {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+    }
+  );
+
+  const result: ManagerProductsResponse = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "Failed to fetch your products");
+  }
+
+  return result.data;
+};
+
+// Create product for manager's own store
+export const createManagerProduct = async (
+  data: ManagerProductInput
+): Promise<Product> => {
+  const response = await fetch(`${API_URL}/api/products/manager`, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(data),
+  });
+
+  const result: ManagerProductResponse = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "Failed to create product");
+  }
+
+  if (!result.data) {
+    throw new Error("Product was created but no product data was returned");
+  }
+
+  return result.data;
+};
+
+// Update product of manager's own store
+export const updateManagerProduct = async (
+  productId: string,
+  data: Partial<ManagerProductInput>
+): Promise<Product> => {
+  const response = await fetch(
+    `${API_URL}/api/products/manager/${productId}`,
+    {
+      method: "PATCH",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(data),
+    }
+  );
+
+  const result: ManagerProductResponse = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "Failed to update product");
+  }
+
+  if (!result.data) {
+    throw new Error("Product was updated but no product data was returned");
+  }
+
+  return result.data;
+};

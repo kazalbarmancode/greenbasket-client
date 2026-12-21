@@ -87,3 +87,6 @@ export const activateCategory = (categoryId: string) =>
   categoryRequest<{ message: string }>(`/${categoryId}/activate`, {
     method: "PATCH",
   });
+// Get active categories (Customer and Store Manager)
+export const getActiveCategories = () =>
+  categoryRequest<Category[]>("");

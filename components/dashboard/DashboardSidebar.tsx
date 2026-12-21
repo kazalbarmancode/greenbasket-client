@@ -44,11 +44,11 @@ const dashboardMenus: Record<UserRole, MenuItem[]> = {
   ],
 
   store_manager: [
-    { title: "My Store", href: "/dashboard/store", icon: Store },
-    { title: "Products", href: "/dashboard/products", icon: Package },
-    { title: "Orders", href: "/dashboard/orders", icon: ClipboardList },
-    { title: "Sales", href: "/dashboard/sales", icon: BarChart3 },
-    { title: "Delivery", href: "/dashboard/delivery", icon: Truck },
+    { title: "My Store", href: "/dashboard/store-manager/my-store", icon: Store },
+    { title: "Products", href: "/dashboard/store-manager/products", icon: Package },
+    { title: "Orders", href: "/dashboard/store-manager/orders", icon: ClipboardList },
+    { title: "Sales", href: "/dashboard/store-manager/sales", icon: BarChart3 },
+    { title: "Delivery", href: "/dashboard/store-manager/delivery", icon: Truck },
   ],
 
   customer: [
