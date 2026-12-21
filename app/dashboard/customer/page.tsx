@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 import { authClient } from "@/lib/auth-client";
+
 import {
   getMyOrders,
   getMyOrderCount,
@@ -79,7 +80,6 @@ const fetchCustomerDashboardData = async () => {
   };
 };
 
-// Get wishlist count from common API response structures
 const getWishlistCount = (data: WishlistResponse): number => {
   const result = data.data ?? data.wishlist ?? data.items;
 
@@ -113,6 +113,31 @@ const getWishlistCount = (data: WishlistResponse): number => {
   }
 
   return 0;
+};
+
+const formatStatus = (status?: string) => {
+  if (!status) return "Unknown";
+
+  return status.replaceAll("_", " ");
+};
+
+const getPaymentBadgeClass = (status?: string) => {
+  switch (status) {
+    case "paid":
+      return "border-green-200 bg-green-100 text-green-700";
+
+    case "pending":
+      return "border-amber-200 bg-amber-100 text-amber-700";
+
+    case "failed":
+      return "border-red-200 bg-red-100 text-red-700";
+
+    case "refunded":
+      return "border-blue-200 bg-blue-100 text-blue-700";
+
+    default:
+      return "border-gray-200 bg-gray-100 text-gray-700";
+  }
 };
 
 export default function CustomerDashboardPage() {
@@ -159,7 +184,7 @@ export default function CustomerDashboardPage() {
     }
   }, [isPending, session, role, router]);
 
-  // Fetch customer orders
+  // Load customer orders
   const loadOrders = useCallback(async () => {
     try {
       setOrdersLoading(true);
@@ -180,7 +205,7 @@ export default function CustomerDashboardPage() {
     }
   }, []);
 
-  // Fetch profile, cart count and wishlist count
+  // Load profile, cart and wishlist
   const loadDashboardDetails = useCallback(async () => {
     try {
       setDashboardLoading(true);
@@ -220,7 +245,7 @@ export default function CustomerDashboardPage() {
         hasError = true;
       }
 
-      // Cart count
+      // Cart
       if (cartResponse.status === "fulfilled") {
         const response = cartResponse.value;
 
@@ -237,12 +262,13 @@ export default function CustomerDashboardPage() {
         hasError = true;
       }
 
-      // Wishlist count
+      // Wishlist
       if (wishlistResponse.status === "fulfilled") {
         const response = wishlistResponse.value;
 
         if (response.ok) {
-          const data: WishlistResponse = await response.json();
+          const data: WishlistResponse =
+            await response.json();
 
           setWishlistCount(getWishlistCount(data));
         } else {
@@ -266,26 +292,29 @@ export default function CustomerDashboardPage() {
     } finally {
       setDashboardLoading(false);
     }
-  }, []);useEffect(() => {
-  if (isPending || !session || role !== "customer") {
-    return;
-  }
+  }, []);
 
-  const timer = window.setTimeout(() => {
-    void loadOrders();
-    void loadDashboardDetails();
-  }, 0);
+  // Initial dashboard loading
+  useEffect(() => {
+    if (isPending || !session || role !== "customer") {
+      return;
+    }
 
-  return () => {
-    window.clearTimeout(timer);
-  };
-}, [
-  isPending,
-  session,
-  role,
-  loadOrders,
-  loadDashboardDetails,
-]);
+    const timer = window.setTimeout(() => {
+      void loadOrders();
+      void loadDashboardDetails();
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    isPending,
+    session,
+    role,
+    loadOrders,
+    loadDashboardDetails,
+  ]);
 
   // Listen for cart updates
   useEffect(() => {
@@ -303,7 +332,7 @@ export default function CustomerDashboardPage() {
     };
   }, [loadDashboardDetails]);
 
-  // Retry all dashboard data
+  // Refresh dashboard
   const handleRetry = useCallback(() => {
     void loadOrders();
     void loadDashboardDetails();
@@ -315,6 +344,7 @@ export default function CustomerDashboardPage() {
       <div className="flex min-h-[70vh] items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="h-8 w-8 animate-spin text-green-600" />
+
           <p className="text-sm text-muted-foreground">
             Loading your dashboard...
           </p>
@@ -323,12 +353,25 @@ export default function CustomerDashboardPage() {
     );
   }
 
-  const displayName = profile?.name || user?.name || "Customer";
-  const email = profile?.email || user?.email || "";
-  const phoneNumber = profile?.phoneNumber || "Not provided";
-  const profileImage = profile?.image || "";
+  const displayName =
+    profile?.name || user?.name || "Customer";
 
-  const firstLetter = displayName.charAt(0).toUpperCase() || "U";
+  const email =
+    profile?.email || user?.email || "";
+
+  const phoneNumber =
+    profile?.phoneNumber || "Not provided";
+
+  const profileImage =
+    profile?.image || "";
+
+  const firstLetter =
+    displayName.charAt(0).toUpperCase() || "U";
+
+  // Count completed payments
+  const paidOrders = orders.filter(
+    (order) => order.paymentStatus === "paid"
+  ).length;
 
   // Dashboard statistics
   const stats = [
@@ -355,7 +398,7 @@ export default function CustomerDashboardPage() {
     },
     {
       title: "Payments",
-      value: "0",
+      value: ordersLoading ? "..." : String(paidOrders),
       description: "Completed payments",
       icon: CreditCard,
       href: "/dashboard/customer/my-orders",
@@ -448,7 +491,7 @@ export default function CustomerDashboardPage() {
           </CardContent>
         </Card>
 
-        {/* Dashboard error */}
+        {/* Dashboard Error */}
         {dashboardError && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">
             <span>{dashboardError}</span>
@@ -467,7 +510,10 @@ export default function CustomerDashboardPage() {
         {/* Statistics */}
         <section>
           <div className="mb-4">
-            <h2 className="text-xl font-semibold">Overview</h2>
+            <h2 className="text-xl font-semibold">
+              Overview
+            </h2>
+
             <p className="text-sm text-muted-foreground">
               Your shopping activity at a glance.
             </p>
@@ -513,7 +559,10 @@ export default function CustomerDashboardPage() {
         {/* Quick Actions */}
         <section>
           <div className="mb-4">
-            <h2 className="text-xl font-semibold">Quick Actions</h2>
+            <h2 className="text-xl font-semibold">
+              Quick Actions
+            </h2>
+
             <p className="text-sm text-muted-foreground">
               Quickly access your important pages.
             </p>
@@ -559,7 +608,10 @@ export default function CustomerDashboardPage() {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between gap-3">
               <div>
-                <CardTitle>Recent Orders</CardTitle>
+                <CardTitle>
+                  Recent Orders
+                </CardTitle>
+
                 <CardDescription>
                   Your latest shopping orders.
                 </CardDescription>
@@ -649,12 +701,23 @@ export default function CustomerDashboardPage() {
                             ৳{order.totalAmount.toLocaleString()}
                           </p>
 
-                          <Badge
-                            variant="outline"
-                            className="mt-1 capitalize"
-                          >
-                            {order.orderStatus.replaceAll("_", " ")}
-                          </Badge>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            <Badge
+                              variant="outline"
+                              className="capitalize"
+                            >
+                              {formatStatus(order.orderStatus)}
+                            </Badge>
+
+                            <Badge
+                              variant="outline"
+                              className={`capitalize ${getPaymentBadgeClass(
+                                order.paymentStatus
+                              )}`}
+                            >
+                              Payment: {formatStatus(order.paymentStatus)}
+                            </Badge>
+                          </div>
                         </div>
 
                         <Button
@@ -682,7 +745,10 @@ export default function CustomerDashboardPage() {
         <section>
           <Card>
             <CardHeader>
-              <CardTitle>Account Information</CardTitle>
+              <CardTitle>
+                Account Information
+              </CardTitle>
+
               <CardDescription>
                 Your personal account details.
               </CardDescription>
@@ -719,10 +785,12 @@ export default function CustomerDashboardPage() {
               <div className="grid gap-5 sm:grid-cols-2">
                 <div className="flex items-center gap-3">
                   <User className="h-5 w-5 text-muted-foreground" />
+
                   <div>
                     <p className="text-xs text-muted-foreground">
                       Full Name
                     </p>
+
                     <p className="text-sm font-medium">
                       {displayName}
                     </p>
@@ -731,10 +799,12 @@ export default function CustomerDashboardPage() {
 
                 <div className="flex items-center gap-3">
                   <CreditCard className="h-5 w-5 text-muted-foreground" />
+
                   <div>
                     <p className="text-xs text-muted-foreground">
                       Email Address
                     </p>
+
                     <p className="break-all text-sm font-medium">
                       {email}
                     </p>
@@ -743,10 +813,12 @@ export default function CustomerDashboardPage() {
 
                 <div className="flex items-center gap-3">
                   <Phone className="h-5 w-5 text-muted-foreground" />
+
                   <div>
                     <p className="text-xs text-muted-foreground">
                       Phone Number
                     </p>
+
                     <p className="text-sm font-medium">
                       {phoneNumber}
                     </p>
@@ -755,10 +827,12 @@ export default function CustomerDashboardPage() {
 
                 <div className="flex items-center gap-3">
                   <Clock className="h-5 w-5 text-muted-foreground" />
+
                   <div>
                     <p className="text-xs text-muted-foreground">
                       Account Status
                     </p>
+
                     <p className="text-sm font-medium text-green-600">
                       Active
                     </p>
@@ -767,10 +841,12 @@ export default function CustomerDashboardPage() {
 
                 <div className="flex items-center gap-3">
                   <MapPin className="h-5 w-5 text-muted-foreground" />
+
                   <div>
                     <p className="text-xs text-muted-foreground">
                       Account Type
                     </p>
+
                     <p className="text-sm font-medium capitalize">
                       {profile?.role || role}
                     </p>

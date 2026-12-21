@@ -4,6 +4,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import toast from "react-hot-toast";
 import {
   Heart,
   ShoppingCart,
@@ -14,7 +15,6 @@ import {
   ShoppingBag,
   ArrowRight,
   Package,
-  CheckCircle2,
 } from "lucide-react";
 
 const API_URL =
@@ -46,53 +46,53 @@ export default function CustomerWishlistPage() {
   const [loading, setLoading] = useState(true);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [addingId, setAddingId] = useState<string | null>(null);
-
   const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
 
-const fetchWishlist = useCallback(async () => {
-  setError("");
+  // Fetch Wishlist
+  const fetchWishlist = useCallback(async () => {
+    setError("");
 
-  try {
-    const response = await fetch(`${API_URL}/api/wishlist`, {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
-    });
+    try {
+      const response = await fetch(`${API_URL}/api/wishlist`, {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
 
-    const data = await response.json();
+      const data = await response.json();
 
-    if (!response.ok) {
-      throw new Error(data.message || "Failed to load wishlist.");
+      if (!response.ok) {
+        throw new Error(data.message || "Failed to load wishlist.");
+      }
+
+      setWishlist({
+        items: data.data?.items || [],
+        totalItems: data.data?.totalItems || 0,
+      });
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong."
+      );
+    } finally {
+      setLoading(false);
     }
+  }, []);
 
-    setWishlist({
-      items: data.data?.items || [],
-      totalItems: data.data?.totalItems || 0,
-    });
-  } catch (err) {
-    setError(
-      err instanceof Error
-        ? err.message
-        : "Something went wrong."
-    );
-  } finally {
-    setLoading(false);
-  }
-}, []);
-useEffect(() => {
-  const loadWishlist = async () => {
-    await fetchWishlist();
-  };
+  // Initial Wishlist Fetch
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void fetchWishlist();
+    }, 0);
 
-  void loadWishlist();
-}, [fetchWishlist]);
+    return () => window.clearTimeout(timer);
+  }, [fetchWishlist]);
 
-  // Remove product
+  // Remove Product From Wishlist
   const handleRemove = async (productId: string) => {
     setRemovingId(productId);
     setError("");
-    setSuccess("");
 
     try {
       const response = await fetch(
@@ -105,8 +105,10 @@ useEffect(() => {
 
       const data = await response.json();
 
-      if (!response.ok) {
-        throw new Error(data.message || "Failed to remove product.");
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Failed to remove product."
+        );
       }
 
       setWishlist((previous) => {
@@ -120,23 +122,30 @@ useEffect(() => {
         };
       });
 
-      setSuccess("Product removed from wishlist.");
+      toast.success("Product removed from wishlist!");
     } catch (err) {
-      setError(
+      const message =
         err instanceof Error
           ? err.message
-          : "Failed to remove product."
-      );
+          : "Failed to remove product.";
+
+      setError(message);
+      toast.error(message);
     } finally {
       setRemovingId(null);
     }
   };
 
-  // Add product to cart
+  // Add Product To Cart
   const handleAddToCart = async (productId: string) => {
     setAddingId(productId);
     setError("");
-    setSuccess("");
+
+    const controller = new AbortController();
+
+    const timeoutId = window.setTimeout(() => {
+      controller.abort();
+    }, 15000);
 
     try {
       const response = await fetch(`${API_URL}/api/cart/add`, {
@@ -145,6 +154,7 @@ useEffect(() => {
           "Content-Type": "application/json",
         },
         credentials: "include",
+        signal: controller.signal,
         body: JSON.stringify({
           productId,
           quantity: 1,
@@ -153,23 +163,33 @@ useEffect(() => {
 
       const data = await response.json();
 
-      if (!response.ok) {
-        throw new Error(data.message || "Failed to add product to cart.");
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "Failed to add product to cart."
+        );
       }
 
-      setSuccess("Product added to cart successfully!");
+      toast.success("Product added to cart successfully!");
+
+      // Update Navbar Cart Count Immediately
+      window.dispatchEvent(new Event("cart-updated"));
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to add product to cart."
-      );
+      const message =
+        err instanceof Error && err.name === "AbortError"
+          ? "Request timed out. Please try again."
+          : err instanceof Error
+            ? err.message
+            : "Failed to add product to cart.";
+
+      setError(message);
+      toast.error(message);
     } finally {
+      window.clearTimeout(timeoutId);
       setAddingId(null);
     }
   };
 
-  // Loading
+  // Loading State
   if (loading) {
     return (
       <div className="flex min-h-[55vh] items-center justify-center">
@@ -209,27 +229,23 @@ useEffect(() => {
         </Link>
       </div>
 
-      {/* Error */}
+      {/* Error Message */}
       {error && (
         <div className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           <AlertCircle size={18} />
           <span>{error}</span>
 
           <button
-            onClick={() => void fetchWishlist()}
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              void fetchWishlist();
+            }}
             className="ml-auto flex items-center gap-1 font-medium"
           >
             <RefreshCw size={15} />
             Retry
           </button>
-        </div>
-      )}
-
-      {/* Success */}
-      {success && (
-        <div className="flex items-center gap-2 rounded-lg border border-green-200 bg-green-50 p-4 text-sm text-green-700">
-          <CheckCircle2 size={18} />
-          {success}
         </div>
       )}
 
@@ -277,128 +293,128 @@ useEffect(() => {
           </Link>
         </div>
       ) : (
-        <>
-          {/* Product List */}
-          <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {wishlist.items.map((product) => {
-              const discount =
-                product.price > 0 &&
-                product.discountPrice < product.price
-                  ? Math.round(
-                      ((product.price - product.discountPrice) /
-                        product.price) *
-                        100
-                    )
-                  : 0;
+        /* Product List */
+        <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+          {wishlist.items.map((product) => {
+            const discount =
+              product.price > 0 &&
+              product.discountPrice < product.price
+                ? Math.round(
+                    ((product.price - product.discountPrice) /
+                      product.price) *
+                      100
+                  )
+                : 0;
 
-              return (
-                <div
-                  key={product.productId}
-                  className="group overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg"
-                >
-                  {/* Image */}
-                  <div className="relative h-52 bg-gray-50">
-                    {product.image ? (
-                      <Image
-                        src={product.image}
-                        alt={product.name}
-                        fill
-                        unoptimized
-                        className="object-contain p-5 transition duration-300 group-hover:scale-105"
-                      />
+            return (
+              <div
+                key={product.productId}
+                className="group overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm transition hover:-translate-y-1 hover:shadow-lg"
+              >
+                {/* Image */}
+                <div className="relative h-52 bg-gray-50">
+                  {product.image ? (
+                    <Image
+                      src={product.image}
+                      alt={product.name}
+                      fill
+                      unoptimized
+                      className="object-contain p-5 transition duration-300 group-hover:scale-105"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-gray-300">
+                      <Package size={55} />
+                    </div>
+                  )}
+
+                  {discount > 0 && (
+                    <span className="absolute left-3 top-3 rounded-full bg-red-500 px-3 py-1 text-xs font-bold text-white">
+                      {discount}% OFF
+                    </span>
+                  )}
+
+                  {/* Remove Button */}
+                  <button
+                    type="button"
+                    onClick={() => void handleRemove(product.productId)}
+                    disabled={removingId === product.productId}
+                    aria-label={`Remove ${product.name} from wishlist`}
+                    className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-full bg-white text-red-500 shadow-md transition hover:bg-red-50 disabled:opacity-50"
+                  >
+                    {removingId === product.productId ? (
+                      <Loader2 size={18} className="animate-spin" />
                     ) : (
-                      <div className="flex h-full items-center justify-center text-gray-300">
-                        <Package size={55} />
-                      </div>
+                      <Trash2 size={18} />
                     )}
+                  </button>
+                </div>
+
+                {/* Product Details */}
+                <div className="space-y-4 p-5">
+                  <div>
+                    <h3 className="line-clamp-1 font-semibold text-gray-900">
+                      {product.name}
+                    </h3>
+
+                    <p className="mt-1 text-xs text-gray-400">
+                      Unit: {product.unit || "N/A"}
+                    </p>
+                  </div>
+
+                  {/* Price */}
+                  <div className="flex items-center gap-2">
+                    <span className="text-xl font-bold text-green-700">
+                      ৳{product.discountPrice}
+                    </span>
 
                     {discount > 0 && (
-                      <span className="absolute top-3 left-3 rounded-full bg-red-500 px-3 py-1 text-xs font-bold text-white">
-                        {discount}% OFF
+                      <span className="text-sm text-gray-400 line-through">
+                        ৳{product.price}
                       </span>
                     )}
-
-                    <button
-                      type="button"
-                      onClick={() => void handleRemove(product.productId)}
-                      disabled={removingId === product.productId}
-                      aria-label={`Remove ${product.name} from wishlist`}
-                      className="absolute top-3 right-3 flex h-10 w-10 items-center justify-center rounded-full bg-white text-red-500 shadow-md transition hover:bg-red-50 disabled:opacity-50"
-                    >
-                      {removingId === product.productId ? (
-                        <Loader2 size={18} className="animate-spin" />
-                      ) : (
-                        <Trash2 size={18} />
-                      )}
-                    </button>
                   </div>
 
-                  {/* Details */}
-                  <div className="space-y-4 p-5">
-                    <div>
-                      <h3 className="line-clamp-1 font-semibold text-gray-900">
-                        {product.name}
-                      </h3>
-
-                      <p className="mt-1 text-xs text-gray-400">
-                        Unit: {product.unit || "N/A"}
-                      </p>
-                    </div>
-
-                    {/* Price */}
-                    <div className="flex items-center gap-2">
-                      <span className="text-xl font-bold text-green-700">
-                        ৳{product.discountPrice}
+                  {/* Stock */}
+                  <div>
+                    {product.availability && product.stock > 0 ? (
+                      <span className="text-xs font-medium text-green-600">
+                        In Stock ({product.stock} available)
                       </span>
-
-                      {discount > 0 && (
-                        <span className="text-sm text-gray-400 line-through">
-                          ৳{product.price}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Stock */}
-                    <div>
-                      {product.availability ? (
-                        <span className="text-xs font-medium text-green-600">
-                          In Stock ({product.stock} available)
-                        </span>
-                      ) : (
-                        <span className="text-xs font-medium text-red-500">
-                          Out of Stock
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Add to Cart */}
-                    <button
-                      type="button"
-                      onClick={() => void handleAddToCart(product.productId)}
-                      disabled={
-                        !product.availability ||
-                        addingId === product.productId
-                      }
-                      className="flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-gray-300"
-                    >
-                      {addingId === product.productId ? (
-                        <>
-                          <Loader2 size={18} className="animate-spin" />
-                          Adding...
-                        </>
-                      ) : (
-                        <>
-                          <ShoppingCart size={18} />
-                          Add to Cart
-                        </>
-                      )}
-                    </button>
+                    ) : (
+                      <span className="text-xs font-medium text-red-500">
+                        Out of Stock
+                      </span>
+                    )}
                   </div>
+
+                  {/* Add To Cart */}
+                  <button
+                    type="button"
+                    onClick={() => void handleAddToCart(product.productId)}
+                    disabled={
+                      !product.availability ||
+                      product.stock <= 0 ||
+                      addingId === product.productId
+                    }
+                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-green-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-gray-300"
+                  >
+                    {addingId === product.productId ? (
+                      <>
+                        <Loader2 size={18} className="animate-spin" />
+                        Adding...
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingCart size={18} />
+                        Add to Cart
+                      </>
+                    )}
+                  </button>
                 </div>
-              );
-            })}
-          </div>
-        </>
+              </div>
+            );
+          })}
+        </div>
       )}
     </div>
   );

@@ -56,6 +56,7 @@ async function storeRequest<T>(
   const response = await fetch(`${API_URL}/api/stores${endpoint}`, {
     ...options,
     credentials: "include",
+    cache: "no-store",
     headers: {
       "Content-Type": "application/json",
       ...options.headers,
@@ -105,14 +106,17 @@ export const deactivateStore = (storeId: string) =>
   storeRequest<{ message: string }>(`/${storeId}/deactivate`, {
     method: "PATCH",
   });
+
 // Activate store (Admin)
 export const activateStore = (storeId: string) =>
   storeRequest<{ message: string }>(`/${storeId}/activate`, {
     method: "PATCH",
   });
-  // Get own store (Store Manager)
+
+// Get own store (Store Manager)
 export const getMyStore = () =>
   storeRequest<Store>("/manager/my-store");
+
 // Update own store (Store Manager)
 export const updateMyStore = (data: Partial<StoreInput>) =>
   storeRequest<Store>("/manager/my-store", {

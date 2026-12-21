@@ -5,11 +5,13 @@ import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { authClient } from "@/lib/auth-client";
+
 import {
   getAdminProducts,
   updateProductStatus,
   updateProductFeatured,
 } from "@/lib/product-api";
+
 import type { Product } from "@/types/product";
 
 import {
@@ -23,11 +25,15 @@ import {
   CheckCircle,
   XCircle,
   Plus,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 
 type AdminProduct = Product & {
   isActive: boolean;
 };
+
+const ITEMS_PER_PAGE = 8;
 
 export default function AdminProductsPage() {
   const { data: session, isPending } = authClient.useSession();
@@ -36,8 +42,11 @@ export default function AdminProductsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+
   const [search, setSearch] = useState("");
   const [selectedCategory, setSelectedCategory] = useState("all");
+  const [currentPage, setCurrentPage] = useState(1);
+
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   const userRole = (
@@ -54,8 +63,6 @@ export default function AdminProductsPage() {
 
     const loadProducts = async () => {
       try {
-        setError("");
-
         const response = await getAdminProducts({
           page: 1,
           limit: 100,
@@ -63,6 +70,7 @@ export default function AdminProductsPage() {
 
         if (!cancelled) {
           setProducts(response.data as AdminProduct[]);
+          setError("");
         }
       } catch (err) {
         if (!cancelled) {
@@ -99,6 +107,7 @@ export default function AdminProductsPage() {
       });
 
       setProducts(response.data as AdminProduct[]);
+      setCurrentPage(1);
     } catch (err) {
       setError(
         err instanceof Error
@@ -116,7 +125,10 @@ export default function AdminProductsPage() {
       ...new Set(
         products
           .map((product) => product.categoryName)
-          .filter(Boolean)
+          .filter(
+            (category): category is string =>
+              Boolean(category)
+          )
       ),
     ],
     [products]
@@ -124,10 +136,12 @@ export default function AdminProductsPage() {
 
   // Search and category filtering
   const filteredProducts = useMemo(() => {
+    const keyword = search.trim().toLowerCase();
+
     return products.filter((product) => {
       const matchesSearch =
-        product.name.toLowerCase().includes(search.toLowerCase()) ||
-        product.slug.toLowerCase().includes(search.toLowerCase());
+        product.name.toLowerCase().includes(keyword) ||
+        product.slug.toLowerCase().includes(keyword);
 
       const matchesCategory =
         selectedCategory === "all" ||
@@ -136,6 +150,36 @@ export default function AdminProductsPage() {
       return matchesSearch && matchesCategory;
     });
   }, [products, search, selectedCategory]);
+
+  // Pagination
+  const totalPages = Math.ceil(
+    filteredProducts.length / ITEMS_PER_PAGE
+  );
+
+  const safeCurrentPage = Math.min(
+    currentPage,
+    Math.max(totalPages, 1)
+  );
+
+  const paginatedProducts = useMemo(() => {
+    const startIndex =
+      (safeCurrentPage - 1) * ITEMS_PER_PAGE;
+
+    return filteredProducts.slice(
+      startIndex,
+      startIndex + ITEMS_PER_PAGE
+    );
+  }, [filteredProducts, safeCurrentPage]);
+
+  const startItem =
+    filteredProducts.length === 0
+      ? 0
+      : (safeCurrentPage - 1) * ITEMS_PER_PAGE + 1;
+
+  const endItem = Math.min(
+    safeCurrentPage * ITEMS_PER_PAGE,
+    filteredProducts.length
+  );
 
   // Activate / Deactivate product
   const handleStatusChange = async (product: AdminProduct) => {
@@ -268,6 +312,7 @@ export default function AdminProductsPage() {
 
         <div className="flex flex-wrap items-center gap-3">
           <button
+            type="button"
             onClick={() => void fetchProducts()}
             disabled={loading}
             className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
@@ -344,7 +389,10 @@ export default function AdminProductsPage() {
 
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setCurrentPage(1);
+            }}
             placeholder="Search product name or slug..."
             className="w-full rounded-lg border py-2.5 pr-3 pl-10 text-sm outline-none focus:border-emerald-500"
           />
@@ -352,7 +400,10 @@ export default function AdminProductsPage() {
 
         <select
           value={selectedCategory}
-          onChange={(e) => setSelectedCategory(e.target.value)}
+          onChange={(e) => {
+            setSelectedCategory(e.target.value);
+            setCurrentPage(1);
+          }}
           className="rounded-lg border bg-white px-3 py-2.5 text-sm outline-none focus:border-emerald-500"
         >
           <option value="all">All Categories</option>
@@ -400,156 +451,225 @@ export default function AdminProductsPage() {
             )}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-262.5 text-left text-sm">
-              <thead className="bg-slate-50 text-xs text-slate-500 uppercase">
-                <tr>
-                  <th className="px-5 py-4">Product</th>
-                  <th className="px-5 py-4">Category</th>
-                  <th className="px-5 py-4">Price</th>
-                  <th className="px-5 py-4">Stock</th>
-                  <th className="px-5 py-4">Status</th>
-                  <th className="px-5 py-4">Featured</th>
-                  <th className="px-5 py-4">Actions</th>
-                </tr>
-              </thead>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-262.5 text-left text-sm">
+                <thead className="bg-slate-50 text-xs text-slate-500 uppercase">
+                  <tr>
+                    <th className="px-5 py-4">Product</th>
+                    <th className="px-5 py-4">Category</th>
+                    <th className="px-5 py-4">Price</th>
+                    <th className="px-5 py-4">Stock</th>
+                    <th className="px-5 py-4">Status</th>
+                    <th className="px-5 py-4">Featured</th>
+                    <th className="px-5 py-4">Actions</th>
+                  </tr>
+                </thead>
 
-              <tbody className="divide-y">
-                {filteredProducts.map((product) => {
-                  const productId = String(product._id);
-                  const isUpdating = updatingId === productId;
+                <tbody className="divide-y">
+                  {paginatedProducts.map((product) => {
+                    const productId = String(product._id);
+                    const isUpdating = updatingId === productId;
 
-                  return (
-                    <tr
-                      key={productId}
-                      className="hover:bg-slate-50"
-                    >
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-3">
-                          <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-slate-100">
-                            <Image
-                              src={product.image}
-                              alt={product.name}
-                              fill
-                              sizes="48px"
-                              unoptimized
-                              className="object-cover"
-                            />
+                    return (
+                      <tr
+                        key={productId}
+                        className="hover:bg-slate-50"
+                      >
+                        <td className="px-5 py-4">
+                          <div className="flex items-center gap-3">
+                            <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                              <Image
+                                src={product.image}
+                                alt={product.name}
+                                fill
+                                sizes="48px"
+                                unoptimized
+                                className="object-cover"
+                              />
+                            </div>
+
+                            <div>
+                              <p className="font-semibold text-slate-800">
+                                {product.name}
+                              </p>
+                              <p className="text-xs text-slate-400">
+                                {product.slug}
+                              </p>
+                            </div>
                           </div>
+                        </td>
 
-                          <div>
-                            <p className="font-semibold text-slate-800">
-                              {product.name}
-                            </p>
-                            <p className="text-xs text-slate-400">
-                              {product.slug}
-                            </p>
-                          </div>
-                        </div>
-                      </td>
+                        <td className="px-5 py-4 text-slate-600">
+                          {product.categoryName}
+                        </td>
 
-                      <td className="px-5 py-4 text-slate-600">
-                        {product.categoryName}
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <p className="font-semibold text-slate-800">
-                          ৳{product.discountPrice ?? product.price}
-                        </p>
-
-                        {product.discountPrice != null && (
-                          <p className="text-xs text-slate-400 line-through">
-                            ৳{product.price}
+                        <td className="px-5 py-4">
+                          <p className="font-semibold text-slate-800">
+                            ৳{product.discountPrice ?? product.price}
                           </p>
-                        )}
-                      </td>
 
-                      <td className="px-5 py-4">
-                        <span
-                          className={
-                            product.stock > 0
-                              ? "font-medium text-emerald-600"
-                              : "font-medium text-red-500"
-                          }
-                        >
-                          {product.stock} {product.unit}
-                        </span>
-                      </td>
+                          {product.discountPrice != null && (
+                            <p className="text-xs text-slate-400 line-through">
+                              ৳{product.price}
+                            </p>
+                          )}
+                        </td>
 
-                      <td className="px-5 py-4">
-                        <span
-                          className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                            product.isActive
-                              ? "bg-emerald-50 text-emerald-700"
-                              : "bg-red-50 text-red-600"
-                          }`}
-                        >
-                          {product.isActive ? "Active" : "Inactive"}
-                        </span>
-                      </td>
-
-                      <td className="px-5 py-4">
-                        <span className="inline-flex items-center gap-1">
-                          <Star
-                            size={14}
+                        <td className="px-5 py-4">
+                          <span
                             className={
-                              product.isFeatured
-                                ? "fill-amber-400 text-amber-500"
-                                : "text-slate-300"
+                              product.stock > 0
+                                ? "font-medium text-emerald-600"
+                                : "font-medium text-red-500"
                             }
-                          />
-                          {product.isFeatured ? "Yes" : "No"}
-                        </span>
-                      </td>
+                          >
+                            {product.stock} {product.unit}
+                          </span>
+                        </td>
 
-                      <td className="px-5 py-4">
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() =>
-                              void handleStatusChange(product)
-                            }
-                            disabled={isUpdating}
-                            className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+                        <td className="px-5 py-4">
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-xs font-medium ${
                               product.isActive
-                                ? "bg-red-50 text-red-600 hover:bg-red-100"
-                                : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                                ? "bg-emerald-50 text-emerald-700"
+                                : "bg-red-50 text-red-600"
                             }`}
                           >
-                            {isUpdating ? (
-                              <Loader2
-                                size={14}
-                                className="animate-spin"
-                              />
-                            ) : product.isActive ? (
-                              <XCircle size={14} />
-                            ) : (
-                              <CheckCircle size={14} />
-                            )}
+                            {product.isActive ? "Active" : "Inactive"}
+                          </span>
+                        </td>
 
-                            {product.isActive
-                              ? "Deactivate"
-                              : "Activate"}
-                          </button>
+                        <td className="px-5 py-4">
+                          <span className="inline-flex items-center gap-1">
+                            <Star
+                              size={14}
+                              className={
+                                product.isFeatured
+                                  ? "fill-amber-400 text-amber-500"
+                                  : "text-slate-300"
+                              }
+                            />
+                            {product.isFeatured ? "Yes" : "No"}
+                          </span>
+                        </td>
 
-                          <button
-                            onClick={() =>
-                              void handleFeaturedChange(product)
-                            }
-                            disabled={isUpdating}
-                            className="rounded-lg border px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
-                          >
-                            {product.isFeatured
-                              ? "Remove Featured"
-                              : "Make Featured"}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        <td className="px-5 py-4">
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleStatusChange(product)
+                              }
+                              disabled={isUpdating}
+                              className={`inline-flex items-center gap-1 rounded-lg px-3 py-2 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50 ${
+                                product.isActive
+                                  ? "bg-red-50 text-red-600 hover:bg-red-100"
+                                  : "bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                              }`}
+                            >
+                              {isUpdating ? (
+                                <Loader2
+                                  size={14}
+                                  className="animate-spin"
+                                />
+                              ) : product.isActive ? (
+                                <XCircle size={14} />
+                              ) : (
+                                <CheckCircle size={14} />
+                              )}
+
+                              {product.isActive
+                                ? "Deactivate"
+                                : "Activate"}
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleFeaturedChange(product)
+                              }
+                              disabled={isUpdating}
+                              className="rounded-lg border px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-50"
+                            >
+                              {product.isFeatured
+                                ? "Remove Featured"
+                                : "Make Featured"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination */}
+            <div className="flex flex-col gap-3 border-t px-4 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-sm text-slate-500">
+                Showing{" "}
+                <span className="font-semibold text-slate-800">
+                  {startItem}
+                </span>{" "}
+                to{" "}
+                <span className="font-semibold text-slate-800">
+                  {endItem}
+                </span>{" "}
+                of{" "}
+                <span className="font-semibold text-slate-800">
+                  {filteredProducts.length}
+                </span>{" "}
+                products
+              </p>
+
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCurrentPage((page) => Math.max(1, page - 1))
+                  }
+                  disabled={safeCurrentPage <= 1}
+                  className="inline-flex h-9 items-center gap-1 rounded-lg border px-3 text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronLeft size={16} />
+                  Previous
+                </button>
+
+                {Array.from(
+                  { length: totalPages },
+                  (_, index) => index + 1
+                ).map((page) => (
+                  <button
+                    key={page}
+                    type="button"
+                    onClick={() => setCurrentPage(page)}
+                    className={`h-9 min-w-9 rounded-lg border px-3 text-sm ${
+                      safeCurrentPage === page
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "hover:bg-slate-50"
+                    }`}
+                  >
+                    {page}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCurrentPage((page) =>
+                      Math.min(totalPages, page + 1)
+                    )
+                  }
+                  disabled={safeCurrentPage >= totalPages}
+                  className="inline-flex h-9 items-center gap-1 rounded-lg border px-3 text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Next
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </div>
+          </>
         )}
       </div>
     </div>

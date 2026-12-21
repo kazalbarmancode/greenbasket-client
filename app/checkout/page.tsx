@@ -286,10 +286,10 @@ export default function CheckoutPage() {
             </Link>
 
             <Link
-              href="/dashboard/customer/orders"
+              href="/dashboard/customer/my-orders"
               className="inline-flex items-center justify-center rounded-xl border border-slate-200 px-7 py-3 font-bold text-slate-700 transition hover:bg-slate-50"
             >
-              Customer Dashboard
+              View My Orders
             </Link>
           </div>
         </div>

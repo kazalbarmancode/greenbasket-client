@@ -1,15 +1,35 @@
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
+export type PaymentMethod = "cod" | "stripe";
+
+export type PaymentStatus =
+  | "pending"
+  | "paid"
+  | "failed"
+  | "refunded";
+
+export type OrderStatus =
+  | "pending"
+  | "confirmed"
+  | "processing"
+  | "shipped"
+  | "out_for_delivery"
+  | "delivered"
+  | "cancelled";
+
+// Customer Order
 export interface CustomerOrder {
   _id: string;
   orderNumber: string;
   totalAmount: number;
-  orderStatus: string;
-  paymentStatus: string;
+  orderStatus: OrderStatus;
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
   createdAt: string;
 }
 
+// Manager Order Item
 export interface ManagerOrderItem {
   productId: string;
   productName: string;
@@ -21,11 +41,13 @@ export interface ManagerOrderItem {
   discount: number;
 }
 
+// Manager Order
 export interface ManagerOrder {
   _id: string;
   orderNumber: string;
   customerId: string;
   storeId: string;
+
   items: ManagerOrderItem[];
 
   subtotal: number;
@@ -33,17 +55,10 @@ export interface ManagerOrder {
   deliveryCharge: number;
   totalAmount: number;
 
-  paymentMethod: "cod" | "stripe";
-  paymentStatus: "pending" | "paid" | "failed" | "refunded";
+  paymentMethod: PaymentMethod;
+  paymentStatus: PaymentStatus;
 
-  orderStatus:
-    | "pending"
-    | "confirmed"
-    | "processing"
-    | "shipped"
-    | "out_for_delivery"
-    | "delivered"
-    | "cancelled";
+  orderStatus: OrderStatus;
 
   shippingAddress: {
     fullName: string;
@@ -55,6 +70,26 @@ export interface ManagerOrder {
 
   createdAt: string;
   updatedAt: string;
+}
+
+// Manager Sales Report
+export interface ManagerSalesReport {
+  summary: {
+    totalOrders: number;
+    totalRevenue: number;
+    totalDiscount: number;
+    pendingOrders: number;
+    processingOrders: number;
+    deliveredOrders: number;
+  };
+
+  dailySales: {
+    date: string;
+    revenue: number;
+    orders: number;
+  }[];
+
+  recentOrders: ManagerOrder[];
 }
 
 // Customer: Get My Orders
@@ -132,7 +167,7 @@ export async function getManagerOrders(): Promise<ManagerOrder[]> {
 // Store Manager: Update Own Store Order Status
 export async function updateManagerOrderStatus(
   orderId: string,
-  orderStatus: ManagerOrder["orderStatus"]
+  orderStatus: OrderStatus
 ): Promise<void> {
   if (!API_URL) {
     throw new Error("NEXT_PUBLIC_API_URL is not configured");
@@ -156,44 +191,30 @@ export async function updateManagerOrderStatus(
     throw new Error(result.message || "Failed to update order status");
   }
 }
-export interface ManagerSalesReport {
-  summary: {
-    totalOrders: number;
-    totalRevenue: number;
-    totalDiscount: number;
-    pendingOrders: number;
-    processingOrders: number;
-    deliveredOrders: number;
-  };
 
-  dailySales: {
-    date: string;
-    revenue: number;
-    orders: number;
-  }[];
-
-  recentOrders: ManagerOrder[];
-}
-
-export const getManagerSales = async (): Promise<ManagerSalesReport> => {
-  if (!API_URL) {
-    throw new Error("API URL is not configured");
-  }
-
-  const response = await fetch(
-    `${API_URL}/api/orders/manager/sales`,
-    {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
+// Store Manager: Get Sales Report
+export const getManagerSales =
+  async (): Promise<ManagerSalesReport> => {
+    if (!API_URL) {
+      throw new Error("API URL is not configured");
     }
-  );
 
-  const result = await response.json();
+    const response = await fetch(
+      `${API_URL}/api/orders/manager/sales`,
+      {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      }
+    );
 
-  if (!response.ok || !result.success) {
-    throw new Error(result.message || "Failed to fetch sales report");
-  }
+    const result = await response.json();
 
-  return result.data;
-};
+    if (!response.ok || !result.success) {
+      throw new Error(
+        result.message || "Failed to fetch sales report"
+      );
+    }
+
+    return result.data;
+  };
