@@ -1,3 +1,4 @@
+
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
@@ -12,9 +13,17 @@ import {
   AlertCircle,
   Pencil,
   Boxes,
+  Save,
+  X,
+  Power,
 } from "lucide-react"
 
-import { getManagerProducts } from "@/lib/product-api"
+import {
+  getManagerProducts,
+  updateManagerProductStock,
+  updateManagerProductStatus,
+} from "@/lib/product-api"
+
 import { getActiveCategories } from "@/lib/category-api"
 
 import type { Product } from "@/types/product"
@@ -29,9 +38,16 @@ export default function ManagerProductsPage() {
 
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
+  const [success, setSuccess] = useState("")
 
-  // Refresh trigger
   const [reloadKey, setReloadKey] = useState(0)
+
+  // Stock editing states
+  const [editingStockId, setEditingStockId] = useState<string | null>(null)
+  const [stockValue, setStockValue] = useState("")
+
+  // Action loading state
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null)
 
   // Fetch products and categories
   useEffect(() => {
@@ -92,15 +108,114 @@ export default function ManagerProductsPage() {
     })
   }, [products, search, category, categories])
 
-  // Product statistics
+  // Statistics
   const totalStock = products.reduce(
     (total, product) => total + product.stock,
     0
   )
 
   const lowStock = products.filter(
-    (product) => product.stock > 0 && product.stock <= 10
+    (product) => product.isActive && product.stock > 0 && product.stock <= 10
   ).length
+
+  const activeProducts = products.filter(
+    (product) => product.isActive
+  ).length
+
+  // Start stock editing
+  const handleEditStock = (product: Product) => {
+    setEditingStockId(product._id)
+    setStockValue(String(product.stock))
+    setError("")
+    setSuccess("")
+  }
+
+  // Cancel stock editing
+  const handleCancelStock = () => {
+    setEditingStockId(null)
+    setStockValue("")
+  }
+
+  // Save stock
+  const handleSaveStock = async (productId: string) => {
+    const stock = Number(stockValue)
+
+    if (
+      stockValue.trim() === "" ||
+      !Number.isInteger(stock) ||
+      stock < 0
+    ) {
+      setError("Stock must be a valid non-negative integer.")
+      return
+    }
+
+    try {
+      setActionLoadingId(productId)
+      setError("")
+      setSuccess("")
+
+      await updateManagerProductStock(productId, stock)
+
+      setProducts((previous) =>
+        previous.map((product) =>
+          product._id === productId
+            ? { ...product, stock }
+            : product
+        )
+      )
+
+      setEditingStockId(null)
+      setStockValue("")
+      setSuccess("Product stock updated successfully.")
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update stock."
+      )
+    } finally {
+      setActionLoadingId(null)
+    }
+  }
+
+  // Activate / Deactivate product
+  const handleToggleStatus = async (product: Product) => {
+    const nextStatus = !product.isActive
+
+    const confirmed = window.confirm(
+      nextStatus
+        ? `Are you sure you want to activate "${product.name}"?`
+        : `Are you sure you want to deactivate "${product.name}"?`
+    )
+
+    if (!confirmed) return
+
+    try {
+      setActionLoadingId(product._id)
+      setError("")
+      setSuccess("")
+
+      await updateManagerProductStatus(product._id, nextStatus)
+
+      setProducts((previous) =>
+        previous.map((item) =>
+          item._id === product._id
+            ? { ...item, isActive: nextStatus }
+            : item
+        )
+      )
+
+      setSuccess(
+        nextStatus
+          ? "Product activated successfully."
+          : "Product deactivated successfully."
+      )
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to update product status."
+      )
+    } finally {
+      setActionLoadingId(null)
+    }
+  }
 
   // Loading state
   if (loading) {
@@ -121,26 +236,23 @@ export default function ManagerProductsPage() {
           </h1>
 
           <p className="mt-1 text-sm text-muted-foreground">
-            Manage products available in your store.
+            Manage products, stock and availability in your store.
           </p>
         </div>
 
         <div className="flex gap-2">
-          {/* Refresh Button */}
           <button
             type="button"
-            disabled={loading}
             onClick={() => {
               setLoading(true)
               setReloadKey((key) => key + 1)
             }}
-            className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted"
           >
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className="h-4 w-4" />
             Refresh
           </button>
 
-          {/* Add Product */}
           <Link
             href="/dashboard/store-manager/products/new"
             className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
@@ -155,46 +267,51 @@ export default function ManagerProductsPage() {
       {error && (
         <div className="flex items-start gap-3 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-700">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
-
           <div>
-            <p className="font-semibold">Unable to load products</p>
+            <p className="font-semibold">Something went wrong</p>
             <p>{error}</p>
           </div>
         </div>
       )}
 
+      {/* Success Message */}
+      {success && (
+        <div className="rounded-lg border border-green-300 bg-green-50 p-4 text-sm text-green-700">
+          {success}
+        </div>
+      )}
+
       {/* Statistics */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {/* Total Products */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border bg-card p-5">
           <div className="flex items-center justify-between">
             <p className="text-sm text-muted-foreground">Total Products</p>
-
             <Package className="h-5 w-5 text-primary" />
           </div>
-
           <p className="mt-3 text-3xl font-bold">{products.length}</p>
         </div>
 
-        {/* Total Stock */}
+        <div className="rounded-xl border bg-card p-5">
+          <div className="flex items-center justify-between">
+            <p className="text-sm text-muted-foreground">Active Products</p>
+            <Power className="h-5 w-5 text-green-600" />
+          </div>
+          <p className="mt-3 text-3xl font-bold">{activeProducts}</p>
+        </div>
+
         <div className="rounded-xl border bg-card p-5">
           <div className="flex items-center justify-between">
             <p className="text-sm text-muted-foreground">Total Stock</p>
-
             <Boxes className="h-5 w-5 text-primary" />
           </div>
-
           <p className="mt-3 text-3xl font-bold">{totalStock}</p>
         </div>
 
-        {/* Low Stock */}
         <div className="rounded-xl border bg-card p-5">
           <div className="flex items-center justify-between">
             <p className="text-sm text-muted-foreground">Low Stock Items</p>
-
             <AlertCircle className="h-5 w-5 text-amber-500" />
           </div>
-
           <p className="mt-3 text-3xl font-bold">{lowStock}</p>
         </div>
       </div>
@@ -257,116 +374,206 @@ export default function ManagerProductsPage() {
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-187.5 text-left text-sm">
+            <table className="w-full min-w-250 text-left text-sm">
               <thead className="bg-muted/50 text-muted-foreground">
                 <tr>
                   <th className="px-5 py-3 font-medium">Product</th>
-
                   <th className="px-5 py-3 font-medium">Category</th>
-
                   <th className="px-5 py-3 font-medium">Price</th>
-
                   <th className="px-5 py-3 font-medium">Stock</th>
-
                   <th className="px-5 py-3 font-medium">Availability</th>
-
-                  <th className="px-5 py-3 text-right font-medium">Action</th>
+                  <th className="px-5 py-3 font-medium">Status</th>
+                  <th className="px-5 py-3 text-right font-medium">Actions</th>
                 </tr>
               </thead>
 
               <tbody className="divide-y">
-                {filteredProducts.map((product) => (
-                  <tr key={product._id} className="hover:bg-muted/30">
-                    {/* Product */}
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-muted">
-                          {product.image ? (
-                            <Image
-                              src={product.image}
-                              alt={product.name}
-                              fill
-                              sizes="48px"
-                              className="object-cover"
-                              unoptimized
-                            />
-                          ) : (
-                            <Package className="m-auto h-6 w-6" />
+                {filteredProducts.map((product) => {
+                  const isEditing = editingStockId === product._id
+                  const isBusy = actionLoadingId === product._id
+
+                  return (
+                    <tr
+                      key={product._id}
+                      className={`hover:bg-muted/30 ${
+                        !product.isActive ? "opacity-70" : ""
+                      }`}
+                    >
+                      {/* Product */}
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-3">
+                          <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-muted">
+                            {product.image ? (
+                              <Image
+                                src={product.image}
+                                alt={product.name}
+                                fill
+                                sizes="48px"
+                                className="object-cover"
+                                unoptimized
+                              />
+                            ) : (
+                              <Package className="m-auto h-6 w-6" />
+                            )}
+                          </div>
+
+                          <div>
+                            <p className="font-semibold">{product.name}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {product.slug}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Category */}
+                      <td className="px-5 py-4">
+                        {product.categoryName ||
+                          categories.find(
+                            (item) => item._id === product.categoryId
+                          )?.name ||
+                          "Uncategorized"}
+                      </td>
+
+                      {/* Price */}
+                      <td className="px-5 py-4">
+                        <div className="font-semibold">
+                          ৳{product.discountPrice ?? product.price}
+                        </div>
+
+                        {product.discountPrice !== null &&
+                          product.discountPrice !== undefined && (
+                            <span className="text-xs text-muted-foreground line-through">
+                              ৳{product.price}
+                            </span>
                           )}
-                        </div>
+                      </td>
 
-                        <div>
-                          <p className="font-semibold">{product.name}</p>
+                      {/* Stock */}
+                      <td className="px-5 py-4">
+                        {isEditing ? (
+                          <div className="flex min-w-40 items-center gap-2">
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={stockValue}
+                              onChange={(e) => setStockValue(e.target.value)}
+                              disabled={isBusy}
+                              className="h-9 w-20 rounded-md border bg-background px-2 outline-none focus:ring-2 focus:ring-primary"
+                            />
 
-                          <p className="text-xs text-muted-foreground">
-                            {product.slug}
-                          </p>
-                        </div>
-                      </div>
-                    </td>
-                    {/* Category */}
-                    <td className="px-5 py-4">
-                      {product.categoryName ||
-                        categories.find(
-                          (item) => item._id === product.categoryId
-                        )?.name ||
-                        "Uncategorized"}
-                    </td>
+                            <button
+                              type="button"
+                              onClick={() => handleSaveStock(product._id)}
+                              disabled={isBusy}
+                              title="Save stock"
+                              className="rounded-md bg-green-600 p-2 text-white hover:bg-green-700 disabled:opacity-50"
+                            >
+                              {isBusy ? (
+                                <Loader2 className="h-4 w-4 animate-spin" />
+                              ) : (
+                                <Save className="h-4 w-4" />
+                              )}
+                            </button>
 
-                    {/* Price */}
-                    <td className="px-5 py-4">
-                      <div className="font-semibold">
-                        ৳{product.discountPrice ?? product.price}
-                      </div>
+                            <button
+                              type="button"
+                              onClick={handleCancelStock}
+                              disabled={isBusy}
+                              title="Cancel"
+                              className="rounded-md border p-2 hover:bg-muted"
+                            >
+                              <X className="h-4 w-4" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={
+                                product.stock <= 0
+                                  ? "font-semibold text-red-600"
+                                  : product.stock <= 10
+                                    ? "font-semibold text-amber-600"
+                                    : "font-medium text-green-600"
+                              }
+                            >
+                              {product.stock} {product.unit}
+                            </span>
 
-                      {product.discountPrice !== null &&
-                        product.discountPrice !== undefined && (
-                          <span className="text-xs text-muted-foreground line-through">
-                            ৳{product.price}
-                          </span>
+                            <button
+                              type="button"
+                              onClick={() => handleEditStock(product)}
+                              disabled={isBusy}
+                              title="Edit stock"
+                              className="rounded-md border p-1.5 hover:bg-muted disabled:opacity-50"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                         )}
-                    </td>
+                      </td>
 
-                    {/* Stock */}
-                    <td className="px-5 py-4">
-                      <span
-                        className={
-                          product.stock <= 0
-                            ? "font-semibold text-red-600"
-                            : product.stock <= 10
-                              ? "font-semibold text-amber-600"
-                              : "font-medium text-green-600"
-                        }
-                      >
-                        {product.stock} {product.unit}
-                      </span>
-                    </td>
+                      {/* Availability */}
+                      <td className="px-5 py-4">
+                        <span
+                          className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                            product.stock > 0
+                              ? "bg-green-100 text-green-700"
+                              : "bg-red-100 text-red-700"
+                          }`}
+                        >
+                          {product.stock > 0 ? "In Stock" : "Out of Stock"}
+                        </span>
+                      </td>
 
-                    {/* Availability */}
-                    <td className="px-5 py-4">
-                      <span
-                        className={`rounded-full px-2.5 py-1 text-xs font-medium ${
-                          product.stock > 0
-                            ? "bg-green-100 text-green-700"
-                            : "bg-red-100 text-red-700"
-                        }`}
-                      >
-                        {product.stock > 0 ? "In Stock" : "Out of Stock"}
-                      </span>
-                    </td>
+                      {/* Active Status */}
+                      <td className="px-5 py-4">
+                        <span
+                          className={`rounded-full px-2.5 py-1 text-xs font-medium ${
+                            product.isActive
+                              ? "bg-green-100 text-green-700"
+                              : "bg-gray-200 text-gray-700"
+                          }`}
+                        >
+                          {product.isActive ? "Active" : "Inactive"}
+                        </span>
+                      </td>
 
-                    {/* Edit Action */}
-                    <td className="px-5 py-4 text-right">
-                      <Link
-                        href={`/dashboard/store-manager/products/${product._id}/edit`}
-                        className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-muted"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        Edit
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
+                      {/* Actions */}
+                      <td className="px-5 py-4">
+                        <div className="flex justify-end gap-2">
+                          <Link
+                            href={`/dashboard/store-manager/products/${product._id}/edit`}
+                            className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium hover:bg-muted"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Edit
+                          </Link>
+
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(product)}
+                            disabled={isBusy}
+                            className={`inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-white disabled:cursor-not-allowed disabled:opacity-50 ${
+                              product.isActive
+                                ? "bg-red-600 hover:bg-red-700"
+                                : "bg-green-600 hover:bg-green-700"
+                            }`}
+                          >
+                            {isBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Power className="h-3.5 w-3.5" />
+                            )}
+
+                            {product.isActive ? "Deactivate" : "Activate"}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
               </tbody>
             </table>
           </div>
