@@ -156,3 +156,44 @@ export async function updateManagerOrderStatus(
     throw new Error(result.message || "Failed to update order status");
   }
 }
+export interface ManagerSalesReport {
+  summary: {
+    totalOrders: number;
+    totalRevenue: number;
+    totalDiscount: number;
+    pendingOrders: number;
+    processingOrders: number;
+    deliveredOrders: number;
+  };
+
+  dailySales: {
+    date: string;
+    revenue: number;
+    orders: number;
+  }[];
+
+  recentOrders: ManagerOrder[];
+}
+
+export const getManagerSales = async (): Promise<ManagerSalesReport> => {
+  if (!API_URL) {
+    throw new Error("API URL is not configured");
+  }
+
+  const response = await fetch(
+    `${API_URL}/api/orders/manager/sales`,
+    {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+    }
+  );
+
+  const result = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(result.message || "Failed to fetch sales report");
+  }
+
+  return result.data;
+};
