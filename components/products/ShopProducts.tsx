@@ -1,12 +1,24 @@
+
 "use client"
 
 import { useEffect, useState } from "react"
-import { Search, SlidersHorizontal, X } from "lucide-react"
+import {
+  Search,
+  SlidersHorizontal,
+  X,
+} from "lucide-react"
+
+import {
+  usePathname,
+  useRouter,
+  useSearchParams,
+} from "next/navigation"
+
+import toast from "react-hot-toast"
 
 import type { Product } from "@/types/product"
 import { getAllProducts } from "@/lib/product-api"
 import ProductCard from "../dashboard/ProductCard"
-import { useRouter } from "next/navigation"
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL
 const PRODUCTS_PER_PAGE = 8
@@ -30,18 +42,23 @@ const INITIAL_PAGINATION = {
 }
 
 export default function ShopProducts() {
+  const router = useRouter()
+  const pathname = usePathname()
+  const searchParams = useSearchParams()
+
   // Products
   const [products, setProducts] = useState<Product[]>([])
-  const router = useRouter()
 
   // Categories
   const [categories, setCategories] = useState<Category[]>([])
   const [categoryLoading, setCategoryLoading] = useState(true)
   const [categoryError, setCategoryError] = useState("")
 
+  // Category directly from URL
+  const category = searchParams.get("category") || "all"
+
   // Filters
   const [search, setSearch] = useState("")
-  const [category, setCategory] = useState("all")
   const [minPrice, setMinPrice] = useState("")
   const [maxPrice, setMaxPrice] = useState("")
   const [inStockOnly, setInStockOnly] = useState(false)
@@ -63,8 +80,6 @@ export default function ShopProducts() {
   // Wishlist
   const [wishlistIds, setWishlistIds] = useState<string[]>([])
   const [wishlistLoadingId, setWishlistLoadingId] = useState("")
-  const [wishlistMessage, setWishlistMessage] = useState("")
-  const [wishlistError, setWishlistError] = useState("")
 
   // Filter Key
   const filterKey = JSON.stringify({
@@ -76,7 +91,26 @@ export default function ShopProducts() {
     sortBy,
   })
 
-  const currentPage = pageState.filterKey === filterKey ? pageState.page : 1
+  const currentPage =
+    pageState.filterKey === filterKey ? pageState.page : 1
+
+  // Change Category and Update URL
+  const handleCategoryChange = (slug: string) => {
+    const params = new URLSearchParams(searchParams.toString())
+
+    if (slug === "all") {
+      params.delete("category")
+    } else {
+      params.set("category", slug)
+    }
+
+    const query = params.toString()
+
+    router.replace(
+      query ? `${pathname}?${query}` : pathname,
+      { scroll: false }
+    )
+  }
 
   // Fetch Categories
   useEffect(() => {
@@ -95,7 +129,9 @@ export default function ShopProducts() {
         const result = await response.json()
 
         if (!response.ok || !result.success) {
-          throw new Error(result.message || "Failed to fetch categories.")
+          throw new Error(
+            result.message || "Failed to fetch categories."
+          )
         }
 
         if (!Array.isArray(result.data)) {
@@ -112,7 +148,9 @@ export default function ShopProducts() {
         console.error("Categories API Error:", err)
 
         setCategoryError(
-          err instanceof Error ? err.message : "Failed to load categories."
+          err instanceof Error
+            ? err.message
+            : "Failed to load categories."
         )
       } finally {
         if (active) {
@@ -133,17 +171,28 @@ export default function ShopProducts() {
     let active = true
 
     const fetchProducts = async () => {
+      if (categoryLoading) return
+
       setLoading(true)
       setError("")
 
       try {
+        const selectedCategory =
+          category === "all"
+            ? "all"
+            : categories.find(
+                (item) => item.slug === category
+              )?.name || category
+
         const result = await getAllProducts({
           page: currentPage,
           limit: PRODUCTS_PER_PAGE,
           search: search.trim() || undefined,
-          category,
-          minPrice: minPrice !== "" ? Number(minPrice) : undefined,
-          maxPrice: maxPrice !== "" ? Number(maxPrice) : undefined,
+          category: selectedCategory,
+          minPrice:
+            minPrice !== "" ? Number(minPrice) : undefined,
+          maxPrice:
+            maxPrice !== "" ? Number(maxPrice) : undefined,
           inStockOnly,
           sortBy: sortBy === "name" ? "name-asc" : sortBy,
         })
@@ -166,7 +215,9 @@ export default function ShopProducts() {
         console.error("Shop Products Error:", err)
 
         setError(
-          err instanceof Error ? err.message : "Failed to load products."
+          err instanceof Error
+            ? err.message
+            : "Failed to load products."
         )
 
         setProducts([])
@@ -191,12 +242,15 @@ export default function ShopProducts() {
     currentPage,
     search,
     category,
+    categories,
+    categoryLoading,
     minPrice,
     maxPrice,
     inStockOnly,
     sortBy,
     retryKey,
   ])
+
   // Fetch Wishlist
   useEffect(() => {
     let active = true
@@ -219,7 +273,9 @@ export default function ShopProducts() {
 
         const items: WishlistItem[] = result.data?.items || []
 
-        setWishlistIds(items.map((item) => String(item.productId)))
+        setWishlistIds(
+          items.map((item) => String(item.productId))
+        )
       } catch (error) {
         console.error("Wishlist Fetch Error:", error)
       }
@@ -231,13 +287,12 @@ export default function ShopProducts() {
       active = false
     }
   }, [])
+
   // Toggle Wishlist
   const handleToggleWishlist = async (productId: string) => {
     if (!API_URL || wishlistLoadingId) return
 
     setWishlistLoadingId(productId)
-    setWishlistMessage("")
-    setWishlistError("")
 
     const alreadyAdded = wishlistIds.includes(productId)
 
@@ -252,40 +307,43 @@ export default function ShopProducts() {
           headers: {
             "Content-Type": "application/json",
           },
-          ...(alreadyAdded
-            ? {}
-            : {
-                body: JSON.stringify({ productId }),
-              }),
+          ...(!alreadyAdded && {
+            body: JSON.stringify({ productId }),
+          }),
         }
       )
 
       const result = await response.json()
-      // Blocked or unauthenticated user
+
       if (response.status === 401 || response.status === 403) {
         router.replace("/account-blocked")
         return
       }
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || "Wishlist update failed.")
+        throw new Error(
+          result.message || "Wishlist update failed."
+        )
       }
+
       setWishlistIds((previous) =>
         alreadyAdded
           ? previous.filter((id) => id !== productId)
           : [...previous, productId]
       )
 
-      setWishlistMessage(
+      toast.success(
         alreadyAdded
-          ? "Removed from Wishlist successfully."
-          : "Added to Wishlist successfully."
+          ? "Removed from wishlist!"
+          : "Added to wishlist!"
       )
     } catch (err) {
       console.error("Wishlist Update Error:", err)
 
-      setWishlistError(
-        err instanceof Error ? err.message : "Something went wrong."
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Something went wrong!"
       )
     } finally {
       setWishlistLoadingId("")
@@ -315,7 +373,6 @@ export default function ShopProducts() {
   // Clear Filters
   const clearFilters = () => {
     setSearch("")
-    setCategory("all")
     setMinPrice("")
     setMaxPrice("")
     setInStockOnly(false)
@@ -325,7 +382,12 @@ export default function ShopProducts() {
       page: 1,
       filterKey: "",
     })
+
+    router.replace(pathname, { scroll: false })
   }
+
+  const selectedCategoryName =
+    categories.find((item) => item.slug === category)?.name
 
   return (
     <div>
@@ -348,7 +410,9 @@ export default function ShopProducts() {
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="h-5 w-5 text-emerald-600" />
 
-            <h3 className="font-semibold text-slate-900">Filter Products</h3>
+            <h3 className="font-semibold text-slate-900">
+              Filter Products
+            </h3>
           </div>
 
           <button
@@ -370,16 +434,20 @@ export default function ShopProducts() {
 
             <select
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={(e) =>
+                handleCategoryChange(e.target.value)
+              }
               disabled={categoryLoading}
               className="w-full rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm outline-none focus:border-emerald-500 disabled:cursor-wait disabled:bg-slate-100"
             >
               <option value="all">
-                {categoryLoading ? "Loading categories..." : "All Categories"}
+                {categoryLoading
+                  ? "Loading categories..."
+                  : "All Categories"}
               </option>
 
               {categories.map((item) => (
-                <option key={item._id} value={item.name}>
+                <option key={item._id} value={item.slug}>
                   {item.name}
                 </option>
               ))}
@@ -463,22 +531,13 @@ export default function ShopProducts() {
         </label>
       </div>
 
-      {/* Wishlist Message */}
-      {wishlistMessage && (
-        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          {wishlistMessage}
-        </div>
-      )}
-
-      {wishlistError && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-600">
-          {wishlistError}
-        </div>
-      )}
-
       {/* Results Header */}
       <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-bold text-slate-900">All Products</h2>
+        <h2 className="text-xl font-bold text-slate-900">
+          {category === "all"
+            ? "All Products"
+            : selectedCategoryName || "Filtered Products"}
+        </h2>
 
         <p className="text-sm text-slate-500">
           Showing {products.length} of {pagination.total} products
@@ -510,8 +569,12 @@ export default function ShopProducts() {
               <ProductCard
                 key={product._id}
                 product={product}
-                isWishlisted={wishlistIds.includes(String(product._id))}
-                wishlistLoading={wishlistLoadingId === String(product._id)}
+                isWishlisted={wishlistIds.includes(
+                  String(product._id)
+                )}
+                wishlistLoading={
+                  wishlistLoadingId === String(product._id)
+                }
                 onToggleWishlist={handleToggleWishlist}
               />
             ))}
@@ -550,7 +613,9 @@ export default function ShopProducts() {
 
               <button
                 type="button"
-                disabled={currentPage === pagination.totalPages || loading}
+                disabled={
+                  currentPage === pagination.totalPages || loading
+                }
                 onClick={() => changePage(currentPage + 1)}
                 className="rounded-lg border bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-emerald-50 disabled:cursor-not-allowed disabled:opacity-40"
               >

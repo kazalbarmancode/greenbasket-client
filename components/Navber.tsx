@@ -193,12 +193,6 @@ const fetchCartCount = useCallback(async () => {
             Shop
           </Link>
 
-          <Link
-            href="/categories"
-            className="text-sm font-semibold text-slate-600 transition-colors hover:text-green-700"
-          >
-            Categories
-          </Link>
 
           <Link
             href="/offers"
@@ -334,14 +328,6 @@ const fetchCartCount = useCallback(async () => {
               className="rounded-lg px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-green-50 hover:text-green-700"
             >
               Shop
-            </Link>
-
-            <Link
-              href="/categories"
-              onClick={closeMobileMenu}
-              className="rounded-lg px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-green-50 hover:text-green-700"
-            >
-              Categories
             </Link>
 
             <Link
