@@ -3,6 +3,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
+
 import {
   Truck,
   Package,
@@ -21,6 +24,8 @@ import {
   updateManagerOrderStatus,
   type ManagerOrder,
 } from "@/lib/order-api";
+
+import { useJwt } from "@/providers/JwtProvider";
 
 type DeliveryStatus = ManagerOrder["orderStatus"];
 
@@ -90,6 +95,14 @@ function StatCard({
 }
 
 export default function StoreManagerDeliveryPage() {
+  const router = useRouter();
+
+  const {
+    accessToken,
+    isTokenLoading,
+    refreshAccessToken,
+  } = useJwt();
+
   const [orders, setOrders] = useState<ManagerOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -98,60 +111,106 @@ export default function StoreManagerDeliveryPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
+  // JWT request with one retry after token refresh.
+  const runWithFreshToken = useCallback(
+    async <T,>(request: (token: string) => Promise<T>): Promise<T> => {
+      let token = accessToken;
+
+      if (!token) {
+        token = await refreshAccessToken();
+      }
+
+      if (!token) {
+        router.replace(
+          "/sign-in?callbackURL=/dashboard/store-manager/delivery"
+        );
+        throw new Error("Please login to continue.");
+      }
+
+      try {
+        return await request(token);
+      } catch (err) {
+        const message =
+          err instanceof Error ? err.message : "";
+
+        const isUnauthorized =
+          /401|unauthorized|access token|token expired|invalid token/i.test(
+            message
+          );
+
+        if (!isUnauthorized) {
+          throw err;
+        }
+
+        const newToken = await refreshAccessToken();
+
+        if (!newToken) {
+          router.replace(
+            "/sign-in?callbackURL=/dashboard/store-manager/delivery"
+          );
+
+          throw new Error("Your session has expired. Please login again.");
+        }
+
+        return await request(newToken);
+      }
+    },
+    [accessToken, refreshAccessToken, router]
+  );
   const loadOrders = useCallback(async () => {
     try {
-      const data = await getManagerOrders();
+      const data = await runWithFreshToken((token) =>
+        getManagerOrders(token)
+      );
+
       setOrders(data);
       setError("");
     } catch (err) {
-      setError(
+      const message =
         err instanceof Error
           ? err.message
-          : "Failed to load delivery orders"
-      );
+          : "Failed to load delivery orders.";
+
+      setError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
-  }, []);
-
+  }, [runWithFreshToken]);
   useEffect(() => {
+    if (isTokenLoading) return;
+
+    if (!accessToken) {
+      router.replace(
+        "/sign-in?callbackURL=/dashboard/store-manager/delivery"
+      );
+      return;
+    }
+
     let cancelled = false;
 
-    const load = async () => {
-      try {
-        const data = await getManagerOrders();
-
-        if (!cancelled) {
-          setOrders(data);
-          setError("");
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Failed to load delivery orders"
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        void loadOrders();
       }
-    };
-
-    void load();
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [
+    accessToken,
+    isTokenLoading,
+    loadOrders,
+    refreshKey,
+    router,
+  ]);
 
   const handleRefresh = () => {
     setLoading(true);
+    setError("");
     setRefreshKey((previous) => previous + 1);
   };
-
   const handleStatusUpdate = async (
     orderId: string,
     status: DeliveryStatus
@@ -160,15 +219,21 @@ export default function StoreManagerDeliveryPage() {
       setUpdatingId(orderId);
       setError("");
 
-      await updateManagerOrderStatus(orderId, status);
+      await runWithFreshToken((token) =>
+        updateManagerOrderStatus(orderId, status, token)
+      );
+
+      toast.success("Delivery status updated successfully.");
 
       await loadOrders();
     } catch (err) {
-      setError(
+      const message =
         err instanceof Error
           ? err.message
-          : "Failed to update delivery status"
-      );
+          : "Failed to update delivery status.";
+
+      setError(message);
+      toast.error(message);
     } finally {
       setUpdatingId(null);
     }
@@ -214,7 +279,7 @@ export default function StoreManagerDeliveryPage() {
     (order) => order.orderStatus === "delivered"
   ).length;
 
-  if (loading && orders.length === 0) {
+  if (loading || isTokenLoading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
@@ -239,6 +304,7 @@ export default function StoreManagerDeliveryPage() {
             Unable to load deliveries
           </h2>
           <p className="mt-2 text-sm text-gray-500">{error}</p>
+
           <button
             onClick={handleRefresh}
             className="mt-5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
@@ -333,10 +399,30 @@ export default function StoreManagerDeliveryPage() {
 
         <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-4">
           {[
-            { label: "Confirmed", count: deliveryOrders.filter(o => o.orderStatus === "confirmed").length },
-            { label: "Processing", count: deliveryOrders.filter(o => o.orderStatus === "processing").length },
-            { label: "Shipped", count: deliveryOrders.filter(o => o.orderStatus === "shipped").length },
-            { label: "Out for Delivery", count: deliveryOrders.filter(o => o.orderStatus === "out_for_delivery").length },
+            {
+              label: "Confirmed",
+              count: deliveryOrders.filter(
+                (o) => o.orderStatus === "confirmed"
+              ).length,
+            },
+            {
+              label: "Processing",
+              count: deliveryOrders.filter(
+                (o) => o.orderStatus === "processing"
+              ).length,
+            },
+            {
+              label: "Shipped",
+              count: deliveryOrders.filter(
+                (o) => o.orderStatus === "shipped"
+              ).length,
+            },
+            {
+              label: "Out for Delivery",
+              count: deliveryOrders.filter(
+                (o) => o.orderStatus === "out_for_delivery"
+              ).length,
+            },
           ].map((item) => (
             <div
               key={item.label}

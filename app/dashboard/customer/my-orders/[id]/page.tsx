@@ -1,10 +1,14 @@
+
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import toast from "react-hot-toast";
+
+import { useJwt } from "@/providers/JwtProvider";
+import { apiFetch } from "@/lib/api-fetch";
 
 import {
   ArrowLeft,
@@ -23,9 +27,6 @@ import {
   Receipt,
   User,
 } from "lucide-react";
-
-const API_URL =
-  process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000";
 
 interface OrderItem {
   productId: string;
@@ -120,8 +121,13 @@ const formatStatus = (status: string) =>
     .replace(/\b\w/g, (char) => char.toUpperCase());
 
 export default function CustomerOrderDetailsPage() {
-  const params = useParams<{ id: string }>();
-  const orderId = params.id;
+  const params = useParams<{ orderId: string }>();
+  const router = useRouter();
+
+  // Dynamic route folder is [orderId]
+  const orderId = params.orderId;
+
+  const { accessToken, isTokenLoading } = useJwt();
 
   const [order, setOrder] =
     useState<CustomerOrderDetails | null>(null);
@@ -130,25 +136,46 @@ export default function CustomerOrderDetailsPage() {
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
-  // Fetch Order Details
-  useEffect(() => {
-    const controller = new AbortController();
+  const fetchOrder = useCallback(
+    async (signal: AbortSignal) => {
+      if (!accessToken || !orderId) return;
 
-    const fetchOrder = async () => {
       try {
-        setError("");
-
-        const response = await fetch(
-          `${API_URL}/api/orders/my-orders/${orderId}`,
+        const response = await apiFetch(
+          `/api/orders/my-orders/${encodeURIComponent(orderId)}`,
           {
             method: "GET",
-            credentials: "include",
+            accessToken,
             cache: "no-store",
-            signal: controller.signal,
+            signal,
           }
         );
 
         const result = await response.json();
+
+        if (response.status === 401) {
+          toast.error("Your session has expired. Please login again.");
+
+          router.replace(
+            `/sign-in?callbackURL=${encodeURIComponent(
+              `/dashboard/customer/my-orders/${orderId}`
+            )}`
+          );
+
+          return;
+        }
+
+        if (response.status === 403) {
+          throw new Error(
+            result.message || "You do not have permission to view this order."
+          );
+        }
+
+        if (response.status === 404) {
+          throw new Error(
+            result.message || "Order not found."
+          );
+        }
 
         if (!response.ok || !result.success) {
           throw new Error(
@@ -157,8 +184,12 @@ export default function CustomerOrderDetailsPage() {
         }
 
         setOrder(result.data);
+        setError("");
       } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") {
+        if (
+          err instanceof Error &&
+          err.name === "AbortError"
+        ) {
           return;
         }
 
@@ -170,25 +201,57 @@ export default function CustomerOrderDetailsPage() {
         setError(message);
         toast.error(message);
       } finally {
-        if (!controller.signal.aborted) {
+        if (!signal.aborted) {
           setLoading(false);
         }
       }
-    };
+    },
+    [accessToken, orderId, router]
+  );
 
-    void fetchOrder();
+// Fetch Order Details
+useEffect(() => {
+  if (isTokenLoading) return;
 
-    return () => controller.abort();
-  }, [orderId, refreshKey]);
+  if (!accessToken) {
+    router.replace(
+      `/sign-in?callbackURL=${encodeURIComponent(
+        `/dashboard/customer/my-orders/${orderId}`
+      )}`
+    );
+    return;
+  }
 
+  if (!orderId) return;
+
+  const controller = new AbortController();
+
+  Promise.resolve().then(() => {
+    if (!controller.signal.aborted) {
+      void fetchOrder(controller.signal);
+    }
+  });
+
+  return () => {
+    controller.abort();
+  };
+}, [
+  accessToken,
+  isTokenLoading,
+  orderId,
+  refreshKey,
+  fetchOrder,
+  router,
+]);
   // Retry
   const handleRetry = () => {
     setLoading(true);
+    setError("");
     setRefreshKey((previous) => previous + 1);
   };
 
   // Loading
-  if (loading) {
+  if (isTokenLoading || loading) {
     return (
       <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3">
         <Loader2 className="h-10 w-10 animate-spin text-green-600" />
@@ -216,6 +279,7 @@ export default function CustomerOrderDetailsPage() {
         </p>
 
         <button
+          type="button"
           onClick={handleRetry}
           className="mt-6 flex items-center gap-2 rounded-lg bg-green-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-green-700"
         >

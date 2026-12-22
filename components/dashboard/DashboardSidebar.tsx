@@ -17,6 +17,8 @@ import {
   UserRound,
   Truck,
   BarChart3,
+  UserPlus,
+  FileText,
 } from "lucide-react"
 
 import type { LucideIcon } from "lucide-react"
@@ -57,12 +59,30 @@ const dashboardMenus: Record<UserRole, MenuItem[]> = {
       href: "/dashboard/customer/my-orders",
       icon: ShoppingCart,
     },
-    { title: "Wishlist", href: "/dashboard/customer/wishlist", icon: Heart },
-    { title: "My Cart", href: "/dashboard/customer/cart", icon: ShoppingCart },
+    {
+      title: "Wishlist",
+      href: "/dashboard/customer/wishlist",
+      icon: Heart,
+    },
+    {
+      title: "My Cart",
+      href: "/dashboard/customer/cart",
+      icon: ShoppingCart,
+    },
     {
       title: "My Profile",
       href: "/dashboard/customer/profile",
       icon: UserRound,
+    },
+    {
+      title: "Apply for Store Manager",
+      href: "/dashboard/customer/apply-store-manager",
+      icon: UserPlus,
+    },
+    {
+      title: "My Application",
+      href: "/dashboard/customer/my-application",
+      icon: FileText,
     },
   ],
 }
@@ -91,7 +111,6 @@ export default function DashboardSidebar() {
     )
   }
 
-  // No active session
   if (!session) {
     return null
   }
@@ -140,7 +159,6 @@ export default function DashboardSidebar() {
     <>
       {/* Desktop Sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
-        {" "}
         <div className="border-b p-5">
           <h2 className="text-xl font-bold text-green-700">GreenBasket</h2>
 
@@ -148,7 +166,8 @@ export default function DashboardSidebar() {
             {roleLabel} Dashboard
           </p>
         </div>
-        <nav className="flex-1 space-y-2 p-4">
+
+        <nav className="flex-1 space-y-2 overflow-y-auto p-4">
           {renderMenuItem(overviewItem)}
 
           <p className="px-4 pt-5 pb-1 text-xs font-semibold tracking-wider text-gray-400 uppercase">

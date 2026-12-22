@@ -2,17 +2,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
+import { useJwt } from "@/providers/JwtProvider";
+import { apiFetch } from "@/lib/api-fetch";
+import toast from "react-hot-toast";
 
-import {
-  getAllCategories,
-  createCategory,
-  updateCategory,
-  deactivateCategory,
-  activateCategory,
-  type Category,
-  type CategoryInput,
-} from "@/lib/category-api";
+import type { Category, CategoryInput } from "@/lib/category-api";
 
 import {
   Plus,
@@ -55,76 +51,202 @@ const emptyForm: CategoryInput = {
   sortOrder: 0,
 };
 
+interface ApiResponse<T> {
+  success?: boolean;
+  message?: string;
+  data?: T;
+}
+
 export default function AdminCategoriesPage() {
+  const router = useRouter();
+
   const { data: session, isPending } = authClient.useSession();
+
+  const {
+    accessToken,
+    isTokenLoading,
+    refreshAccessToken,
+  } = useJwt();
 
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [actionId, setActionId] = useState<string | null>(null);
+
   const [search, setSearch] = useState("");
   const [dialogOpen, setDialogOpen] = useState(false);
+
   const [editingCategory, setEditingCategory] =
     useState<Category | null>(null);
+
   const [form, setForm] = useState<CategoryInput>(emptyForm);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
+
+  const [hasLoaded, setHasLoaded] = useState(false);
 
   const userRole = (
-    session?.user as { role?: string } | undefined
+    session?.user as
+      | { role?: string }
+      | undefined
   )?.role;
 
-  const loadCategories = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
+  // JWT API request helper
+  const runWithFreshToken = useCallback(
+    async (endpoint: string, options: RequestInit = {}) => {
+      let token = accessToken;
 
-      const data = await getAllCategories();
-      setCategories(data);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Failed to load categories."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+      if (!token) {
+        token = await refreshAccessToken();
+      }
 
-  useEffect(() => {
-    if (isPending || userRole !== "admin") return;
+      if (!token) {
+        throw new Error(
+          "Authentication required. Please login again."
+        );
+      }
 
-    let cancelled = false;
+      let response = await apiFetch(endpoint, {
+        ...options,
+        accessToken: token,
+      });
 
-    const fetchCategories = async () => {
-      try {
-        const data = await getAllCategories();
+      // Refresh JWT and retry once
+      if (response.status === 401) {
+        const newToken = await refreshAccessToken();
 
-        if (!cancelled) {
-          setCategories(data);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Failed to load categories."
+        if (!newToken) {
+          throw new Error(
+            "Your session has expired. Please login again."
           );
         }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+
+        response = await apiFetch(endpoint, {
+          ...options,
+          accessToken: newToken,
+        });
       }
-    };
 
-    void fetchCategories();
+      const result = (await response.json()) as ApiResponse<unknown>;
 
-    return () => {
-      cancelled = true;
-    };
-  }, [isPending, userRole]);
+      if (!response.ok || result.success === false) {
+        throw new Error(
+          result.message || "Something went wrong."
+        );
+      }
 
+      return result;
+    },
+    [accessToken, refreshAccessToken]
+  );
+
+  // Load categories
+  const loadCategories = useCallback(async () => {
+    try {
+      const result = await runWithFreshToken(
+        "/api/categories/admin/all"
+      );
+
+      const data = result.data;
+
+      let categoryList: Category[] = [];
+
+      if (Array.isArray(data)) {
+        categoryList = data as Category[];
+      } else if (
+        data &&
+        typeof data === "object" &&
+        "categories" in data &&
+        Array.isArray(data.categories)
+      ) {
+        categoryList = data.categories as Category[];
+      }
+
+      setCategories(categoryList);
+    } catch (err) {
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Failed to load categories.";
+
+      toast.error(message);
+
+      if (
+        message.toLowerCase().includes("login") ||
+        message.toLowerCase().includes("session") ||
+        message.toLowerCase().includes("authentication")
+      ) {
+        router.replace(
+          `/sign-in?callbackURL=${encodeURIComponent(
+            "/dashboard/admin/categories"
+          )}`
+        );
+      }
+    } finally {
+      setLoading(false);
+      setHasLoaded(true);
+    }
+  }, [runWithFreshToken, router]);
+
+  // Authentication protection
+  useEffect(() => {
+    if (isPending || isTokenLoading) return;
+
+    if (!session) {
+      router.replace(
+        `/sign-in?callbackURL=${encodeURIComponent(
+          "/dashboard/admin/categories"
+        )}`
+      );
+      return;
+    }
+
+    if (userRole !== "admin") {
+      toast.error(
+        "Only administrators can manage categories."
+      );
+
+      if (userRole === "store_manager") {
+        router.replace("/dashboard/store-manager");
+      } else if (userRole === "customer") {
+        router.replace("/dashboard/customer");
+      } else {
+        router.replace("/");
+      }
+    }
+  }, [
+    isPending,
+    isTokenLoading,
+    session,
+    userRole,
+    router,
+  ]);
+
+  // Initial category loading
+  useEffect(() => {
+    if (
+      isPending ||
+      isTokenLoading ||
+      !session ||
+      userRole !== "admin" ||
+      hasLoaded
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void loadCategories();
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    isPending,
+    isTokenLoading,
+    session,
+    userRole,
+    hasLoaded,
+    loadCategories,
+  ]);
+
+  // Search filter
   const filteredCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
 
@@ -137,20 +259,21 @@ export default function AdminCategoriesPage() {
     );
   }, [categories, search]);
 
+  // Statistics
   const activeCount = categories.filter(
     (item) => item.isActive
   ).length;
 
   const inactiveCount = categories.length - activeCount;
 
+  // Open create dialog
   const openCreateDialog = () => {
     setEditingCategory(null);
     setForm(emptyForm);
-    setError("");
-    setSuccess("");
     setDialogOpen(true);
   };
 
+  // Open edit dialog
   const openEditDialog = (category: Category) => {
     setEditingCategory(category);
 
@@ -163,11 +286,10 @@ export default function AdminCategoriesPage() {
       sortOrder: category.sortOrder,
     });
 
-    setError("");
-    setSuccess("");
     setDialogOpen(true);
   };
 
+  // Create or update category
   const handleSubmit = async (
     event: React.FormEvent<HTMLFormElement>
   ) => {
@@ -175,21 +297,34 @@ export default function AdminCategoriesPage() {
 
     try {
       setSaving(true);
-      setError("");
-      setSuccess("");
 
-      if (editingCategory) {
-        await updateCategory(editingCategory._id, form);
-        setSuccess("Category updated successfully.");
-      } else {
-        await createCategory(form);
-        setSuccess("Category created successfully.");
-      }
+      const isEditing = Boolean(editingCategory);
+
+      const endpoint = isEditing
+        ? `/api/categories/${editingCategory!._id}`
+        : "/api/categories";
+
+      await runWithFreshToken(endpoint, {
+        method: isEditing ? "PATCH" : "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(form),
+      });
+
+      toast.success(
+        isEditing
+          ? "Category updated successfully."
+          : "Category created successfully."
+      );
 
       setDialogOpen(false);
+      setEditingCategory(null);
+      setForm(emptyForm);
+
       await loadCategories();
     } catch (err) {
-      setError(
+      toast.error(
         err instanceof Error
           ? err.message
           : "Something went wrong."
@@ -200,7 +335,7 @@ export default function AdminCategoriesPage() {
   };
 
   // Activate or deactivate category
-  const handleDeactivate = async (category: Category) => {
+  const handleToggleStatus = async (category: Category) => {
     const action = category.isActive
       ? "deactivate"
       : "activate";
@@ -212,28 +347,34 @@ export default function AdminCategoriesPage() {
     if (!confirmed) return;
 
     try {
-      setError("");
-      setSuccess("");
+      setActionId(category._id);
 
-      if (category.isActive) {
-        await deactivateCategory(category._id);
-        setSuccess("Category deactivated successfully.");
-      } else {
-        await activateCategory(category._id);
-        setSuccess("Category activated successfully.");
-      }
+      const endpoint = `/api/categories/${category._id}/${action}`;
+
+      await runWithFreshToken(endpoint, {
+        method: "PATCH",
+      });
+
+      toast.success(
+        category.isActive
+          ? "Category deactivated successfully."
+          : "Category activated successfully."
+      );
 
       await loadCategories();
     } catch (err) {
-      setError(
+      toast.error(
         err instanceof Error
           ? err.message
           : `Failed to ${action} category.`
       );
+    } finally {
+      setActionId(null);
     }
   };
 
-  if (isPending) {
+  // Loading screen
+  if (isPending || isTokenLoading) {
     return (
       <div className="flex min-h-[50vh] items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-emerald-600" />
@@ -241,30 +382,25 @@ export default function AdminCategoriesPage() {
     );
   }
 
+  // Access protection
   if (!session || userRole !== "admin") {
     return (
-      <div className="p-6">
-        <Card>
-          <CardContent className="py-10 text-center">
-            <h2 className="text-xl font-semibold">
-              Access Denied
-            </h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Only administrators can manage categories.
-            </p>
-          </CardContent>
-        </Card>
+      <div className="flex min-h-[50vh] items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-emerald-600" />
       </div>
     );
   }
 
   return (
     <div className="space-y-6 p-4 sm:p-6 lg:p-8">
+
+      {/* Page Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
             Category Management
           </h1>
+
           <p className="mt-1 text-sm text-muted-foreground">
             Create, edit and manage your grocery categories.
           </p>
@@ -279,29 +415,21 @@ export default function AdminCategoriesPage() {
         </Button>
       </div>
 
-      {error && !dialogOpen && (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          {error}
-        </div>
-      )}
-
-      {success && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">
-          {success}
-        </div>
-      )}
-
+      {/* Statistics */}
       <div className="grid gap-4 sm:grid-cols-3">
+
         <Card>
           <CardContent className="flex items-center justify-between p-5">
             <div>
               <p className="text-sm text-muted-foreground">
                 Total Categories
               </p>
+
               <p className="mt-2 text-2xl font-bold">
                 {categories.length}
               </p>
             </div>
+
             <FolderOpen className="h-8 w-8 text-emerald-600" />
           </CardContent>
         </Card>
@@ -311,6 +439,7 @@ export default function AdminCategoriesPage() {
             <p className="text-sm text-muted-foreground">
               Active Categories
             </p>
+
             <p className="mt-2 text-2xl font-bold text-emerald-600">
               {activeCount}
             </p>
@@ -322,18 +451,23 @@ export default function AdminCategoriesPage() {
             <p className="text-sm text-muted-foreground">
               Inactive Categories
             </p>
+
             <p className="mt-2 text-2xl font-bold text-orange-600">
               {inactiveCount}
             </p>
           </CardContent>
         </Card>
+
       </div>
 
+      {/* Categories Table */}
       <Card>
         <CardHeader>
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+
             <div>
               <CardTitle>All Categories</CardTitle>
+
               <CardDescription>
                 Manage categories available in GreenBasket.
               </CardDescription>
@@ -341,6 +475,7 @@ export default function AdminCategoriesPage() {
 
             <div className="relative w-full sm:max-w-xs">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+
               <Input
                 value={search}
                 onChange={(event) =>
@@ -350,6 +485,7 @@ export default function AdminCategoriesPage() {
                 className="pl-9"
               />
             </div>
+
           </div>
         </CardHeader>
 
@@ -361,9 +497,11 @@ export default function AdminCategoriesPage() {
           ) : filteredCategories.length === 0 ? (
             <div className="py-12 text-center">
               <FolderOpen className="mx-auto h-10 w-10 text-muted-foreground" />
+
               <p className="mt-3 font-medium">
                 No categories found
               </p>
+
               <p className="mt-1 text-sm text-muted-foreground">
                 Try another search or create a new category.
               </p>
@@ -371,6 +509,7 @@ export default function AdminCategoriesPage() {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-187.5 text-sm">
+
                 <thead>
                   <tr className="border-b text-left text-muted-foreground">
                     <th className="px-3 py-3">Category</th>
@@ -391,6 +530,7 @@ export default function AdminCategoriesPage() {
                     >
                       <td className="px-3 py-4">
                         <div className="flex items-center gap-3">
+
                           <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted">
                             {category.image ? (
                               // eslint-disable-next-line @next/next/no-img-element
@@ -408,10 +548,12 @@ export default function AdminCategoriesPage() {
                             <p className="font-semibold">
                               {category.name}
                             </p>
+
                             <p className="max-w-55 truncate text-xs text-muted-foreground">
                               {category.description}
                             </p>
                           </div>
+
                         </div>
                       </td>
 
@@ -444,6 +586,7 @@ export default function AdminCategoriesPage() {
 
                       <td className="px-3 py-4">
                         <div className="flex justify-end gap-2">
+
                           <Button
                             size="icon"
                             variant="outline"
@@ -451,6 +594,9 @@ export default function AdminCategoriesPage() {
                               openEditDialog(category)
                             }
                             title="Edit category"
+                            disabled={
+                              actionId === category._id
+                            }
                           >
                             <Pencil className="h-4 w-4" />
                           </Button>
@@ -459,38 +605,50 @@ export default function AdminCategoriesPage() {
                             size="icon"
                             variant="outline"
                             onClick={() =>
-                              handleDeactivate(category)
+                              handleToggleStatus(category)
                             }
                             title={
                               category.isActive
                                 ? "Deactivate"
                                 : "Activate"
                             }
+                            disabled={
+                              actionId === category._id || saving
+                            }
                           >
-                            <Power className="h-4 w-4" />
+                            {actionId === category._id ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              <Power className="h-4 w-4" />
+                            )}
                           </Button>
+
                         </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
+
               </table>
             </div>
           )}
         </CardContent>
       </Card>
 
+      {/* Create / Edit Dialog */}
       <Dialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
       >
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl">
+
           <DialogHeader>
             <DialogTitle>
               {editingCategory
                 ? "Edit Category"
                 : "Create New Category"}
             </DialogTitle>
+
             <DialogDescription>
               Enter the category information below.
             </DialogDescription>
@@ -500,16 +658,12 @@ export default function AdminCategoriesPage() {
             onSubmit={handleSubmit}
             className="space-y-4"
           >
-            {error && (
-              <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
-                {error}
-              </div>
-            )}
 
             <div className="space-y-2">
               <label className="text-sm font-medium">
                 Category Name
               </label>
+
               <Input
                 required
                 value={form.name}
@@ -527,6 +681,7 @@ export default function AdminCategoriesPage() {
               <label className="text-sm font-medium">
                 Slug
               </label>
+
               <Input
                 required
                 value={form.slug}
@@ -544,6 +699,7 @@ export default function AdminCategoriesPage() {
               <label className="text-sm font-medium">
                 Description
               </label>
+
               <Textarea
                 required
                 value={form.description}
@@ -562,6 +718,7 @@ export default function AdminCategoriesPage() {
               <label className="text-sm font-medium">
                 Image URL
               </label>
+
               <Input
                 required
                 type="url"
@@ -580,6 +737,7 @@ export default function AdminCategoriesPage() {
               <label className="text-sm font-medium">
                 Sort Order
               </label>
+
               <Input
                 type="number"
                 min={0}
@@ -611,11 +769,13 @@ export default function AdminCategoriesPage() {
                 {saving && (
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                 )}
+
                 {editingCategory
                   ? "Save Changes"
                   : "Create Category"}
               </Button>
             </DialogFooter>
+
           </form>
         </DialogContent>
       </Dialog>

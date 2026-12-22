@@ -5,6 +5,11 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
+import toast from "react-hot-toast";
+
+import { useJwt } from "@/providers/JwtProvider";
+import { apiFetch } from "@/lib/api-fetch";
+
 import {
   Package,
   ShoppingBag,
@@ -19,8 +24,6 @@ import {
   Clock,
   XCircle,
 } from "lucide-react";
-
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
 interface OrderItem {
   productId: string;
@@ -110,23 +113,23 @@ const getStatusIcon = (status: string) => {
   }
 };
 
-const formatStatus = (status: string) => {
-  return status
+const formatStatus = (status: string) =>
+  status
     .split("_")
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(" ");
-};
 
-const formatDate = (date: string) => {
-  return new Date(date).toLocaleDateString("en-BD", {
+const formatDate = (date: string) =>
+  new Date(date).toLocaleDateString("en-BD", {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
-};
 
 export default function CustomerMyOrdersPage() {
   const router = useRouter();
+
+  const { accessToken, isTokenLoading } = useJwt();
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
@@ -134,34 +137,42 @@ export default function CustomerMyOrdersPage() {
   const [activeFilter, setActiveFilter] =
     useState<FilterType>("all");
 
-  // Reusable function for Refresh and Try Again
-  const fetchOrders = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
 
-      if (!API_URL) {
-        throw new Error("API URL is not configured.");
+const fetchOrders = useCallback(
+  async (signal?: AbortSignal, showToast = false) => {
+    if (!accessToken) return;
+
+    let toastId: string | undefined;
+
+    try {
+      if (showToast) {
+        toastId = toast.loading("Refreshing your orders...");
       }
 
-      const response = await fetch(
-        `${API_URL}/api/orders/my-orders`,
-        {
-          method: "GET",
-          credentials: "include",
-          cache: "no-store",
-        }
-      );
+      const response = await apiFetch("/api/orders/my-orders", {
+        method: "GET",
+        accessToken,
+        cache: "no-store",
+        signal,
+      });
 
       const result = await response.json();
 
       if (response.status === 401) {
-        router.push(
+        toast.error("Your session has expired. Please login again.");
+
+        router.replace(
           `/sign-in?callbackURL=${encodeURIComponent(
             "/dashboard/customer/my-orders"
           )}`
         );
         return;
+      }
+
+      if (response.status === 403) {
+        throw new Error(
+          result.message || "You do not have permission to view these orders."
+        );
       }
 
       if (!response.ok || !result.success) {
@@ -173,83 +184,73 @@ export default function CustomerMyOrdersPage() {
       setOrders(
         Array.isArray(result.data) ? result.data : []
       );
+
+      setError("");
+
+      if (showToast) {
+        toast.success("Orders refreshed successfully.");
+      }
     } catch (err) {
-      setError(
+      if (
+        err instanceof Error &&
+        err.name === "AbortError"
+      ) {
+        return;
+      }
+
+      const message =
         err instanceof Error
           ? err.message
-          : "Something went wrong."
-      );
+          : "Something went wrong.";
+
+      setError(message);
+      toast.error(message);
     } finally {
-      setLoading(false);
-    }
-  }, [router]);
-
-  // Initial API request when page loads
-  useEffect(() => {
-    const controller = new AbortController();
-
-    const loadOrders = async () => {
-      try {
-        if (!API_URL) {
-          throw new Error("API URL is not configured.");
-        }
-
-        const response = await fetch(
-          `${API_URL}/api/orders/my-orders`,
-          {
-            method: "GET",
-            credentials: "include",
-            cache: "no-store",
-            signal: controller.signal,
-          }
-        );
-
-        const result = await response.json();
-
-        if (response.status === 401) {
-          router.push(
-            `/sign-in?callbackURL=${encodeURIComponent(
-              "/dashboard/customer/my-orders"
-            )}`
-          );
-          return;
-        }
-
-        if (!response.ok || !result.success) {
-          throw new Error(
-            result.message || "Failed to load your orders."
-          );
-        }
-
-        setOrders(
-          Array.isArray(result.data) ? result.data : []
-        );
-      } catch (err) {
-        if (
-          err instanceof Error &&
-          err.name === "AbortError"
-        ) {
-          return;
-        }
-
-        setError(
-          err instanceof Error
-            ? err.message
-            : "Something went wrong."
-        );
-      } finally {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
+      if (toastId) {
+        toast.dismiss(toastId);
       }
-    };
 
-    loadOrders();
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
+    }
+  },
+  [accessToken, router]
+);
 
-    return () => controller.abort();
-  }, [router]);
+useEffect(() => {
+  if (isTokenLoading) return;
 
-  // Filter Orders
+  if (!accessToken) {
+    router.replace(
+      `/sign-in?callbackURL=${encodeURIComponent(
+        "/dashboard/customer/my-orders"
+      )}`
+    );
+    return;
+  }
+
+  const controller = new AbortController();
+
+  const loadOrders = async () => {
+    setLoading(true);
+    setError("");
+
+    await fetchOrders(controller.signal);
+  };
+
+  void loadOrders();
+
+  return () => {
+    controller.abort();
+  };
+}, [accessToken, isTokenLoading, fetchOrders, router]);
+
+
+  const handleRefresh = () => {
+    void fetchOrders(undefined, true);
+  };
+
   const filteredOrders =
     activeFilter === "all"
       ? orders
@@ -266,7 +267,6 @@ export default function CustomerMyOrdersPage() {
             (order) => order.orderStatus === activeFilter
           );
 
-  // Statistics
   const totalSpent = orders
     .filter(
       (order) =>
@@ -286,7 +286,7 @@ export default function CustomerMyOrdersPage() {
     (order) => order.orderStatus === "delivered"
   ).length;
 
-  if (loading) {
+  if (isTokenLoading || loading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
@@ -324,8 +324,10 @@ export default function CustomerMyOrdersPage() {
           </div>
 
           <button
-            onClick={fetchOrders}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:border-emerald-500 hover:text-emerald-600"
+            type="button"
+            onClick={handleRefresh}
+            disabled={loading}
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 transition hover:border-emerald-500 hover:text-emerald-600 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <RefreshCw size={17} />
             Refresh Orders
@@ -341,7 +343,8 @@ export default function CustomerMyOrdersPage() {
             </div>
 
             <button
-              onClick={fetchOrders}
+              type="button"
+              onClick={handleRefresh}
               className="text-sm font-bold text-red-700 hover:underline"
             >
               Try Again
@@ -414,6 +417,7 @@ export default function CustomerMyOrdersPage() {
             {filters.map((filter) => (
               <button
                 key={filter.value}
+                type="button"
                 onClick={() => setActiveFilter(filter.value)}
                 className={`rounded-xl px-5 py-3 text-sm font-semibold transition ${
                   activeFilter === filter.value
@@ -500,9 +504,9 @@ export default function CustomerMyOrdersPage() {
                 {/* Order Content */}
                 <div className="p-5">
                   <div className="space-y-4">
-                    {order.items.map((item) => (
+                    {order.items.map((item, index) => (
                       <div
-                        key={item.productId}
+                        key={`${item.productId}-${index}`}
                         className="flex items-center gap-4"
                       >
                         <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-slate-100">

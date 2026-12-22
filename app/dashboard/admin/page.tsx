@@ -1,11 +1,12 @@
-
 "use client";
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import toast from "react-hot-toast";
 
 import { authClient } from "@/lib/auth-client";
+import { useJwt } from "@/providers/JwtProvider";
 
 import {
   LayoutDashboard,
@@ -100,6 +101,11 @@ export default function AdminDashboardPage() {
 
   const { data: session, isPending } = authClient.useSession();
 
+  const {
+    accessToken,
+    isTokenLoading,
+  } = useJwt();
+
   const user = session?.user;
 
   const role = (
@@ -107,33 +113,54 @@ export default function AdminDashboardPage() {
   )?.role;
 
   useEffect(() => {
-    if (isPending) return;
+    if (isPending || isTokenLoading) return;
 
-    if (!session) {
-      router.replace("/sign-in?callbackURL=/dashboard/admin");
+    if (!session?.user || !accessToken) {
+      toast.error("Please login to access the admin dashboard.");
+
+      router.replace(
+        "/sign-in?callbackURL=/dashboard/admin"
+      );
       return;
     }
 
     if (role === "customer") {
+      toast.error("Admin access required.");
       router.replace("/dashboard");
       return;
     }
 
     if (role === "store_manager") {
+      toast.error("You do not have admin permission.");
       router.replace("/dashboard/store-manager");
       return;
     }
 
-    if (role && role !== "admin") {
+    if (role !== "admin") {
+      toast.error("Unauthorized access.");
       router.replace("/");
     }
-  }, [isPending, session, role, router]);
+  }, [
+    isPending,
+    isTokenLoading,
+    session,
+    accessToken,
+    role,
+    router,
+  ]);
 
-  if (isPending || !session || role !== "admin") {
+  if (
+    isPending ||
+    isTokenLoading ||
+    !session?.user ||
+    !accessToken ||
+    role !== "admin"
+  ) {
     return (
       <div className="flex min-h-[70vh] items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="h-8 w-8 animate-spin text-green-600" />
+
           <p className="text-sm text-muted-foreground">
             Verifying admin access...
           </p>
@@ -214,10 +241,12 @@ export default function AdminDashboardPage() {
                 <div className="rounded-xl bg-blue-100 p-3 text-blue-700">
                   <Users className="h-6 w-6" />
                 </div>
+
                 <div>
                   <p className="text-sm text-muted-foreground">
                     User Accounts
                   </p>
+
                   <p className="font-semibold">
                     User Management
                   </p>
@@ -230,10 +259,12 @@ export default function AdminDashboardPage() {
                 <div className="rounded-xl bg-purple-100 p-3 text-purple-700">
                   <Package className="h-6 w-6" />
                 </div>
+
                 <div>
                   <p className="text-sm text-muted-foreground">
                     Marketplace
                   </p>
+
                   <p className="font-semibold">
                     Product Management
                   </p>
@@ -246,10 +277,12 @@ export default function AdminDashboardPage() {
                 <div className="rounded-xl bg-green-100 p-3 text-green-700">
                   <ShoppingBag className="h-6 w-6" />
                 </div>
+
                 <div>
                   <p className="text-sm text-muted-foreground">
                     Marketplace
                   </p>
+
                   <p className="font-semibold">
                     Order Management
                   </p>
@@ -262,10 +295,12 @@ export default function AdminDashboardPage() {
                 <div className="rounded-xl bg-amber-100 p-3 text-amber-700">
                   <Store className="h-6 w-6" />
                 </div>
+
                 <div>
                   <p className="text-sm text-muted-foreground">
                     Marketplace
                   </p>
+
                   <p className="font-semibold">
                     Store Management
                   </p>

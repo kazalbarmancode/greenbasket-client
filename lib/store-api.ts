@@ -1,6 +1,8 @@
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
+import { apiFetch } from "@/lib/api-fetch";
+
 export interface Store {
   _id: string;
   name: string;
@@ -45,6 +47,10 @@ interface ApiResponse<T> {
   data: T;
 }
 
+// =========================================
+// Common Store Request (Better Auth Cookie)
+// =========================================
+
 async function storeRequest<T>(
   endpoint: string,
   options: RequestInit = {}
@@ -66,11 +72,47 @@ async function storeRequest<T>(
   const result = (await response.json()) as ApiResponse<T>;
 
   if (!response.ok || !result.success) {
-    throw new Error(result.message || "Store request failed.");
+    throw new Error(
+      result.message || `Store request failed (${response.status})`
+    );
   }
 
   return result.data;
 }
+
+// =========================================
+// JWT Store Request (Store Manager)
+// =========================================
+
+async function storeJwtRequest<T>(
+  endpoint: string,
+  accessToken: string,
+  options: RequestInit = {}
+): Promise<T> {
+  const response = await apiFetch(`/api/stores${endpoint}`, {
+    ...options,
+    accessToken,
+    cache: "no-store",
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers,
+    },
+  });
+
+  const result = (await response.json()) as ApiResponse<T>;
+
+  if (!response.ok || !result.success) {
+    throw new Error(
+      result.message || `Store request failed (${response.status})`
+    );
+  }
+
+  return result.data;
+}
+
+// =========================================
+// Admin APIs
+// =========================================
 
 // Get all stores (Admin)
 export const getAllStores = () =>
@@ -113,13 +155,27 @@ export const activateStore = (storeId: string) =>
     method: "PATCH",
   });
 
+// =========================================
+// Store Manager APIs (JWT Protected)
+// =========================================
+
 // Get own store (Store Manager)
-export const getMyStore = () =>
-  storeRequest<Store>("/manager/my-store");
+export const getMyStore = (accessToken: string) =>
+  storeJwtRequest<Store>(
+    "/manager/my-store",
+    accessToken
+  );
 
 // Update own store (Store Manager)
-export const updateMyStore = (data: Partial<StoreInput>) =>
-  storeRequest<Store>("/manager/my-store", {
-    method: "PATCH",
-    body: JSON.stringify(data),
-  });
+export const updateMyStore = (
+  data: Partial<StoreInput>,
+  accessToken: string
+) =>
+  storeJwtRequest<Store>(
+    "/manager/my-store",
+    accessToken,
+    {
+      method: "PATCH",
+      body: JSON.stringify(data),
+    }
+  );

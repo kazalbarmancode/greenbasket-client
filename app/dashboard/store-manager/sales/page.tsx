@@ -3,6 +3,9 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
+
 import {
   Activity,
   ArrowUpRight,
@@ -23,6 +26,8 @@ import {
   type ManagerSalesReport,
 } from "@/lib/order-api";
 
+import { useJwt } from "@/providers/JwtProvider";
+
 const currencyFormatter = new Intl.NumberFormat("en-BD", {
   style: "currency",
   currency: "BDT",
@@ -38,6 +43,19 @@ const formatDate = (date: string) =>
     month: "short",
     year: "numeric",
   });
+
+const isUnauthorizedError = (error: unknown) => {
+  const message =
+    error instanceof Error ? error.message.toLowerCase() : "";
+
+  return (
+    message.includes("401") ||
+    message.includes("unauthorized") ||
+    message.includes("access token") ||
+    message.includes("token expired") ||
+    message.includes("invalid token")
+  );
+};
 
 const statusStyles: Record<string, string> = {
   pending: "bg-amber-100 text-amber-700",
@@ -65,6 +83,7 @@ const StatCard = ({
   <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
     <div className="flex items-center justify-between">
       <p className="text-sm font-medium text-gray-500">{title}</p>
+
       <div className={`rounded-xl p-3 ${iconColor}`}>
         <Icon size={21} />
       </div>
@@ -79,30 +98,80 @@ const StatCard = ({
 );
 
 export default function StoreManagerSalesPage() {
+  const router = useRouter();
+
+  const {
+    accessToken,
+    isTokenLoading,
+    refreshAccessToken,
+  } = useJwt();
+
   const [report, setReport] = useState<ManagerSalesReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
   useEffect(() => {
+    if (isTokenLoading) return;
+
+    if (!accessToken) {
+      router.replace(
+        `/sign-in?callbackURL=${encodeURIComponent(
+          "/dashboard/store-manager/sales"
+        )}`
+      );
+      return;
+    }
+
     let cancelled = false;
 
     const loadSales = async () => {
       try {
-        const data = await getManagerSales();
+        setError("");
 
-        if (!cancelled) {
-          setReport(data);
-          setError("");
+        let token = accessToken;
+        let data: ManagerSalesReport;
+
+        try {
+          data = await getManagerSales(token);
+        } catch (err) {
+          if (!isUnauthorizedError(err)) {
+            throw err;
+          }
+
+          const newToken = await refreshAccessToken();
+
+          if (!newToken) {
+            router.replace(
+              `/sign-in?callbackURL=${encodeURIComponent(
+                "/dashboard/store-manager/sales"
+              )}`
+            );
+            return;
+          }
+
+          token = newToken;
+          data = await getManagerSales(token);
+        }
+
+        if (cancelled) return;
+
+        setReport(data);
+        setError("");
+
+        if (refreshKey > 0) {
+          toast.success("Sales report refreshed successfully!");
         }
       } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Failed to load sales report"
-          );
-        }
+        if (cancelled) return;
+
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Failed to load sales report.";
+
+        setError(message);
+        toast.error(message);
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -115,19 +184,30 @@ export default function StoreManagerSalesPage() {
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [
+    accessToken,
+    isTokenLoading,
+    refreshAccessToken,
+    router,
+    refreshKey,
+  ]);
 
   const handleRefresh = () => {
+    if (loading) return;
+
     setLoading(true);
     setError("");
     setRefreshKey((previous) => previous + 1);
   };
 
-  if (loading && !report) {
+  if (isTokenLoading || (loading && !report)) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
-          <Loader2 className="mx-auto animate-spin text-emerald-600" size={36} />
+          <Loader2
+            className="mx-auto animate-spin text-emerald-600"
+            size={36}
+          />
           <p className="mt-3 text-sm text-gray-500">
             Loading sales report...
           </p>
@@ -141,13 +221,17 @@ export default function StoreManagerSalesPage() {
       <div className="flex min-h-[50vh] items-center justify-center p-5">
         <div className="w-full max-w-md rounded-2xl border border-red-200 bg-white p-8 text-center">
           <Activity className="mx-auto text-red-500" size={38} />
+
           <h2 className="mt-4 text-lg font-bold text-gray-900">
             Unable to load sales
           </h2>
+
           <p className="mt-2 text-sm text-gray-500">{error}</p>
+
           <button
             onClick={handleRefresh}
-            className="mt-5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+            disabled={loading}
+            className="mt-5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
           >
             Try Again
           </button>
@@ -177,7 +261,9 @@ export default function StoreManagerSalesPage() {
             >
               Dashboard
             </Link>
+
             <span>/</span>
+
             <span className="text-gray-900">Sales</span>
           </div>
 
@@ -266,10 +352,12 @@ export default function StoreManagerSalesPage() {
           <div>
             <div className="flex items-center gap-2">
               <TrendingUp className="text-emerald-600" size={21} />
+
               <h2 className="text-lg font-bold text-gray-900">
                 Sales Performance
               </h2>
             </div>
+
             <p className="mt-1 text-sm text-gray-500">
               Revenue over the last 7 days
             </p>
@@ -316,10 +404,11 @@ export default function StoreManagerSalesPage() {
                     </div>
 
                     <span className="mt-3 text-[10px] text-gray-500 sm:text-xs">
-                      {new Date(day.date + "T12:00:00").toLocaleDateString(
-                        "en-US",
-                        { weekday: "short" }
-                      )}
+                      {new Date(
+                        day.date + "T12:00:00"
+                      ).toLocaleDateString("en-US", {
+                        weekday: "short",
+                      })}
                     </span>
                   </div>
                 );
@@ -341,6 +430,7 @@ export default function StoreManagerSalesPage() {
             <h2 className="text-lg font-bold text-gray-900">
               Recent Orders
             </h2>
+
             <p className="mt-1 text-sm text-gray-500">
               Your latest customer orders
             </p>
@@ -357,9 +447,11 @@ export default function StoreManagerSalesPage() {
         {recentOrders.length === 0 ? (
           <div className="p-10 text-center">
             <ShoppingBag className="mx-auto text-gray-300" size={38} />
+
             <h3 className="mt-3 font-semibold text-gray-800">
               No orders yet
             </h3>
+
             <p className="mt-1 text-sm text-gray-500">
               Customer orders will appear here.
             </p>

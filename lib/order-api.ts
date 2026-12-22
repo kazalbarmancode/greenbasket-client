@@ -1,5 +1,5 @@
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+import { apiFetch } from "@/lib/api-fetch";
 
 export type PaymentMethod = "cod" | "stripe";
 
@@ -18,7 +18,6 @@ export type OrderStatus =
   | "delivered"
   | "cancelled";
 
-// Customer Order
 export interface CustomerOrder {
   _id: string;
   orderNumber: string;
@@ -29,7 +28,6 @@ export interface CustomerOrder {
   createdAt: string;
 }
 
-// Manager Order Item
 export interface ManagerOrderItem {
   productId: string;
   productName: string;
@@ -41,25 +39,19 @@ export interface ManagerOrderItem {
   discount: number;
 }
 
-// Manager Order
 export interface ManagerOrder {
   _id: string;
   orderNumber: string;
   customerId: string;
   storeId: string;
-
   items: ManagerOrderItem[];
-
   subtotal: number;
   discount: number;
   deliveryCharge: number;
   totalAmount: number;
-
   paymentMethod: PaymentMethod;
   paymentStatus: PaymentStatus;
-
   orderStatus: OrderStatus;
-
   shippingAddress: {
     fullName: string;
     phone: string;
@@ -67,12 +59,10 @@ export interface ManagerOrder {
     city: string;
     postalCode?: string;
   };
-
   createdAt: string;
   updatedAt: string;
 }
 
-// Manager Sales Report
 export interface ManagerSalesReport {
   summary: {
     totalOrders: number;
@@ -93,19 +83,14 @@ export interface ManagerSalesReport {
 }
 
 // Customer: Get My Orders
-export async function getMyOrders(): Promise<CustomerOrder[]> {
-  if (!API_URL) {
-    throw new Error("NEXT_PUBLIC_API_URL is not configured");
-  }
-
-  const response = await fetch(
-    `${API_URL}/api/orders/my-orders`,
-    {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
-    }
-  );
+export async function getMyOrders(
+  accessToken: string
+): Promise<CustomerOrder[]> {
+  const response = await apiFetch("/api/orders/my-orders", {
+    method: "GET",
+    accessToken,
+    cache: "no-store",
+  });
 
   const result = await response.json();
 
@@ -117,19 +102,14 @@ export async function getMyOrders(): Promise<CustomerOrder[]> {
 }
 
 // Customer: Get My Order Count
-export async function getMyOrderCount(): Promise<number> {
-  if (!API_URL) {
-    throw new Error("NEXT_PUBLIC_API_URL is not configured");
-  }
-
-  const response = await fetch(
-    `${API_URL}/api/orders/my-orders/count`,
-    {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
-    }
-  );
+export async function getMyOrderCount(
+  accessToken: string
+): Promise<number> {
+  const response = await apiFetch("/api/orders/my-orders/count", {
+    method: "GET",
+    accessToken,
+    cache: "no-store",
+  });
 
   const result = await response.json();
 
@@ -141,19 +121,14 @@ export async function getMyOrderCount(): Promise<number> {
 }
 
 // Store Manager: Get Own Store Orders
-export async function getManagerOrders(): Promise<ManagerOrder[]> {
-  if (!API_URL) {
-    throw new Error("NEXT_PUBLIC_API_URL is not configured");
-  }
-
-  const response = await fetch(
-    `${API_URL}/api/orders/manager/my-orders`,
-    {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
-    }
-  );
+export async function getManagerOrders(
+  accessToken: string
+): Promise<ManagerOrder[]> {
+  const response = await apiFetch("/api/orders/manager/my-orders", {
+    method: "GET",
+    accessToken,
+    cache: "no-store",
+  });
 
   const result = await response.json();
 
@@ -167,17 +142,14 @@ export async function getManagerOrders(): Promise<ManagerOrder[]> {
 // Store Manager: Update Own Store Order Status
 export async function updateManagerOrderStatus(
   orderId: string,
-  orderStatus: OrderStatus
+  orderStatus: OrderStatus,
+  accessToken: string
 ): Promise<void> {
-  if (!API_URL) {
-    throw new Error("NEXT_PUBLIC_API_URL is not configured");
-  }
-
-  const response = await fetch(
-    `${API_URL}/api/orders/manager/${orderId}/status`,
+  const response = await apiFetch(
+    `/api/orders/manager/${orderId}/status`,
     {
       method: "PATCH",
-      credentials: "include",
+      accessToken,
       headers: {
         "Content-Type": "application/json",
       },
@@ -193,28 +165,22 @@ export async function updateManagerOrderStatus(
 }
 
 // Store Manager: Get Sales Report
-export const getManagerSales =
-  async (): Promise<ManagerSalesReport> => {
-    if (!API_URL) {
-      throw new Error("API URL is not configured");
-    }
+export const getManagerSales = async (
+  accessToken: string
+): Promise<ManagerSalesReport> => {
+  const response = await apiFetch("/api/orders/manager/sales", {
+    method: "GET",
+    accessToken,
+    cache: "no-store",
+  });
 
-    const response = await fetch(
-      `${API_URL}/api/orders/manager/sales`,
-      {
-        method: "GET",
-        credentials: "include",
-        cache: "no-store",
-      }
+  const result = await response.json();
+
+  if (!response.ok || !result.success) {
+    throw new Error(
+      result.message || "Failed to fetch sales report"
     );
+  }
 
-    const result = await response.json();
-
-    if (!response.ok || !result.success) {
-      throw new Error(
-        result.message || "Failed to fetch sales report"
-      );
-    }
-
-    return result.data;
-  };
+  return result.data;
+};

@@ -2,6 +2,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
+
 import {
   Search,
   RefreshCw,
@@ -19,6 +22,8 @@ import {
   CreditCard,
   ChevronRight,
 } from "lucide-react";
+
+import { useJwt } from "@/providers/JwtProvider";
 
 import {
   getManagerOrders,
@@ -70,7 +75,23 @@ const formatDate = (date: string) =>
     minute: "2-digit",
   });
 
+const isUnauthorizedError = (error: unknown) => {
+  if (!(error instanceof Error)) return false;
+
+  return /401|unauthorized|access token|token expired|invalid token/i.test(
+    error.message
+  );
+};
+
 export default function StoreManagerOrdersPage() {
+  const router = useRouter();
+
+  const {
+    accessToken,
+    isTokenLoading,
+    refreshAccessToken,
+  } = useJwt();
+
   const [orders, setOrders] = useState<ManagerOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -79,28 +100,68 @@ export default function StoreManagerOrdersPage() {
   const [selectedOrder, setSelectedOrder] =
     useState<ManagerOrder | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
-  const [success, setSuccess] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
-  // Fetch orders
+  // Fetch orders with JWT and retry after token refresh.
+  const fetchOrders = useCallback(
+    async (token: string) => {
+      try {
+        return await getManagerOrders(token);
+      } catch (err) {
+        if (!isUnauthorizedError(err)) {
+          throw err;
+        }
+
+        const newToken = await refreshAccessToken();
+
+        if (!newToken) {
+          throw new Error("Your session has expired. Please login again.");
+        }
+
+        return await getManagerOrders(newToken);
+      }
+    },
+    [refreshAccessToken]
+  );
+
+  // Load manager orders.
   useEffect(() => {
+    if (isTokenLoading) return;
+
     let cancelled = false;
 
     const loadOrders = async () => {
+      if (!accessToken) {
+        router.replace(
+          `/sign-in?callbackURL=${encodeURIComponent(
+            "/dashboard/store-manager/orders"
+          )}`
+        );
+        return;
+      }
+
       try {
         setError("");
 
-        const data = await getManagerOrders();
+        const data = await fetchOrders(accessToken);
 
         if (!cancelled) {
           setOrders(data);
         }
       } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Failed to load orders."
+        if (cancelled) return;
+
+        const message =
+          err instanceof Error ? err.message : "Failed to load orders.";
+
+        setError(message);
+        toast.error(message);
+
+        if (isUnauthorizedError(err)) {
+          router.replace(
+            `/sign-in?callbackURL=${encodeURIComponent(
+              "/dashboard/store-manager/orders"
+            )}`
           );
         }
       } finally {
@@ -110,14 +171,24 @@ export default function StoreManagerOrdersPage() {
       }
     };
 
-    void loadOrders();
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        void loadOrders();
+      }
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [
+    accessToken,
+    isTokenLoading,
+    refreshKey,
+    fetchOrders,
+    router,
+  ]);
 
-  // Search and filter
+  // Search and filter.
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
       const searchText = search.toLowerCase().trim();
@@ -138,7 +209,7 @@ export default function StoreManagerOrdersPage() {
     });
   }, [orders, search, statusFilter]);
 
-  // Statistics
+  // Statistics.
   const stats = useMemo(
     () => [
       {
@@ -173,7 +244,7 @@ export default function StoreManagerOrdersPage() {
     [orders]
   );
 
-  // Update order status
+  // Update order status.
   const handleStatusUpdate = useCallback(
     async (order: ManagerOrder) => {
       const nextStatus = STATUS_FLOW[order.orderStatus];
@@ -184,16 +255,51 @@ export default function StoreManagerOrdersPage() {
         order.paymentMethod === "stripe" &&
         order.paymentStatus !== "paid"
       ) {
-        setError("This Stripe order has not been paid yet.");
+        toast.error("This Stripe order has not been paid yet.");
+        return;
+      }
+
+      if (!accessToken) {
+        toast.error("Please login to continue.");
+
+        router.replace(
+          `/sign-in?callbackURL=${encodeURIComponent(
+            "/dashboard/store-manager/orders"
+          )}`
+        );
+
         return;
       }
 
       try {
         setUpdatingId(order._id);
         setError("");
-        setSuccess("");
 
-        await updateManagerOrderStatus(order._id, nextStatus);
+        try {
+          await updateManagerOrderStatus(
+            order._id,
+            nextStatus,
+            accessToken
+          );
+        } catch (err) {
+          if (!isUnauthorizedError(err)) {
+            throw err;
+          }
+
+          const newToken = await refreshAccessToken();
+
+          if (!newToken) {
+            throw new Error(
+              "Your session has expired. Please login again."
+            );
+          }
+
+          await updateManagerOrderStatus(
+            order._id,
+            nextStatus,
+            newToken
+          );
+        }
 
         setOrders((previous) =>
           previous.map((item) =>
@@ -209,30 +315,40 @@ export default function StoreManagerOrdersPage() {
             : previous
         );
 
-        setSuccess(
+        toast.success(
           `Order ${order.orderNumber} updated to ${STATUS_LABELS[nextStatus]}.`
         );
       } catch (err) {
-        setError(
+        const message =
           err instanceof Error
             ? err.message
-            : "Failed to update order status."
-        );
+            : "Failed to update order status.";
+
+        setError(message);
+        toast.error(message);
+
+        if (isUnauthorizedError(err)) {
+          router.replace(
+            `/sign-in?callbackURL=${encodeURIComponent(
+              "/dashboard/store-manager/orders"
+            )}`
+          );
+        }
       } finally {
         setUpdatingId(null);
       }
     },
-    []
+    [accessToken, refreshAccessToken, router]
   );
 
+  // Refresh orders.
   const handleRefresh = () => {
     setLoading(true);
-    setSuccess("");
     setError("");
     setRefreshKey((previous) => previous + 1);
   };
 
-  if (loading) {
+  if (isTokenLoading || loading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
@@ -278,22 +394,6 @@ export default function StoreManagerOrdersPage() {
             type="button"
             onClick={() => setError("")}
             aria-label="Dismiss error"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
-      {/* Success */}
-      {success && (
-        <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-700">
-          <CheckCircle2 className="h-5 w-5 shrink-0" />
-          {success}
-          <button
-            type="button"
-            className="ml-auto"
-            onClick={() => setSuccess("")}
-            aria-label="Dismiss success"
           >
             <X className="h-4 w-4" />
           </button>
@@ -406,7 +506,10 @@ export default function StoreManagerOrdersPage() {
                     order.paymentStatus !== "paid";
 
                   return (
-                    <tr key={order._id} className="transition hover:bg-muted/30">
+                    <tr
+                      key={order._id}
+                      className="transition hover:bg-muted/30"
+                    >
                       <td className="px-5 py-4">
                         <p className="font-semibold">{order.orderNumber}</p>
                         <p className="mt-1 text-xs text-muted-foreground">
@@ -618,7 +721,9 @@ export default function StoreManagerOrdersPage() {
                   </div>
 
                   <div className="flex justify-between">
-                    <span className="text-muted-foreground">Delivery Charge</span>
+                    <span className="text-muted-foreground">
+                      Delivery Charge
+                    </span>
                     <span>{formatPrice(selectedOrder.deliveryCharge)}</span>
                   </div>
 
@@ -628,14 +733,18 @@ export default function StoreManagerOrdersPage() {
                   </div>
 
                   <div className="flex justify-between pt-2 text-xs">
-                    <span className="text-muted-foreground">Payment Method</span>
+                    <span className="text-muted-foreground">
+                      Payment Method
+                    </span>
                     <span className="font-medium uppercase">
                       {selectedOrder.paymentMethod}
                     </span>
                   </div>
 
                   <div className="flex justify-between text-xs">
-                    <span className="text-muted-foreground">Payment Status</span>
+                    <span className="text-muted-foreground">
+                      Payment Status
+                    </span>
                     <span className="font-medium capitalize">
                       {selectedOrder.paymentStatus}
                     </span>

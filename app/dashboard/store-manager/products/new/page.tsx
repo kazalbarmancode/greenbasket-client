@@ -1,10 +1,11 @@
-
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
+
 import {
   ArrowLeft,
   Loader2,
@@ -21,6 +22,8 @@ import {
 
 import { getActiveCategories } from "@/lib/category-api";
 import type { Category } from "@/lib/category-api";
+
+import { useJwt } from "@/providers/JwtProvider";
 
 const IMGBB_API_KEY = process.env.NEXT_PUBLIC_IMGBB_API_KEY;
 
@@ -44,8 +47,27 @@ function makeSlug(value: string) {
     .replace(/^-|-$/g, "");
 }
 
+const isUnauthorizedError = (error: unknown) => {
+  const message =
+    error instanceof Error ? error.message.toLowerCase() : "";
+
+  return (
+    message.includes("401") ||
+    message.includes("unauthorized") ||
+    message.includes("access token") ||
+    message.includes("token expired") ||
+    message.includes("invalid token")
+  );
+};
+
 export default function NewManagerProductPage() {
   const router = useRouter();
+
+  const {
+    accessToken,
+    isTokenLoading,
+    refreshAccessToken,
+  } = useJwt();
 
   const [form, setForm] = useState<ManagerProductInput>(initialForm);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -59,7 +81,53 @@ export default function NewManagerProductPage() {
 
   const [error, setError] = useState("");
 
+  // JWT request with automatic token refresh
+  const runWithFreshToken = useCallback(
+    async <T,>(
+      request: (token: string) => Promise<T>
+    ): Promise<T> => {
+      if (!accessToken) {
+        throw new Error("Authentication required. Please login again.");
+      }
+
+      try {
+        return await request(accessToken);
+      } catch (err) {
+        if (!isUnauthorizedError(err)) {
+          throw err;
+        }
+
+        const newToken = await refreshAccessToken();
+
+        if (!newToken) {
+          router.replace(
+            `/sign-in?callbackURL=${encodeURIComponent(
+              "/dashboard/store-manager/products/new"
+            )}`
+          );
+
+          throw new Error("Session expired. Please login again.");
+        }
+
+        return request(newToken);
+      }
+    },
+    [accessToken, refreshAccessToken, router]
+  );
+
+  // Load categories
   useEffect(() => {
+    if (isTokenLoading) return;
+
+    if (!accessToken) {
+      router.replace(
+        `/sign-in?callbackURL=${encodeURIComponent(
+          "/dashboard/store-manager/products/new"
+        )}`
+      );
+      return;
+    }
+
     let cancelled = false;
 
     const loadCategories = async () => {
@@ -71,14 +139,18 @@ export default function NewManagerProductPage() {
         }
       } catch (err) {
         if (!cancelled) {
-          setError(
+          const message =
             err instanceof Error
               ? err.message
-              : "Failed to load categories."
-          );
+              : "Failed to load categories.";
+
+          setError(message);
+          toast.error(message);
         }
       } finally {
-        if (!cancelled) setLoadingCategories(false);
+        if (!cancelled) {
+          setLoadingCategories(false);
+        }
       }
     };
 
@@ -87,7 +159,16 @@ export default function NewManagerProductPage() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [accessToken, isTokenLoading, router]);
+
+  // Cleanup preview URL
+  useEffect(() => {
+    return () => {
+      if (previewImage.startsWith("blob:")) {
+        URL.revokeObjectURL(previewImage);
+      }
+    };
+  }, [previewImage]);
 
   const updateField = <K extends keyof ManagerProductInput>(
     key: K,
@@ -99,6 +180,7 @@ export default function NewManagerProductPage() {
     }));
   };
 
+  // Product name and automatic slug
   const handleNameChange = (value: string) => {
     setForm((previous) => ({
       ...previous,
@@ -116,18 +198,19 @@ export default function NewManagerProductPage() {
     if (!file) return;
 
     if (!file.type.startsWith("image/")) {
-      setError("Please select a valid image.");
+      toast.error("Please select a valid image.");
+      event.target.value = "";
       return;
     }
 
     if (file.size > 5 * 1024 * 1024) {
-      setError("Image size must be less than 5MB.");
+      toast.error("Image size must be less than 5MB.");
+      event.target.value = "";
       return;
     }
 
     setSelectedImage(file);
     setPreviewImage(URL.createObjectURL(file));
-
     setError("");
   };
 
@@ -172,46 +255,70 @@ export default function NewManagerProductPage() {
     event: React.FormEvent<HTMLFormElement>
   ) => {
     event.preventDefault();
+
+    if (saving) return;
+
     setError("");
 
+    if (!accessToken) {
+      router.replace(
+        `/sign-in?callbackURL=${encodeURIComponent(
+          "/dashboard/store-manager/products/new"
+        )}`
+      );
+      return;
+    }
+
     if (!form.name.trim()) {
-      setError("Product name is required.");
+      toast.error("Product name is required.");
       return;
     }
 
     if (!form.slug.trim()) {
-      setError("Product slug is required.");
+      toast.error("Product slug is required.");
       return;
     }
 
     if (!form.categoryId) {
-      setError("Please select a category.");
+      toast.error("Please select a category.");
       return;
     }
 
     if (!selectedImage) {
-      setError("Please select a product image.");
+      toast.error("Please select a product image.");
       return;
     }
 
     if (!Number.isFinite(form.price) || form.price <= 0) {
-      setError("Regular price must be greater than zero.");
+      toast.error("Regular price must be greater than zero.");
       return;
     }
 
     if (
       form.discountPrice !== null &&
       form.discountPrice !== undefined &&
-      (form.discountPrice < 0 || form.discountPrice > form.price)
+      (!Number.isFinite(form.discountPrice) ||
+        form.discountPrice < 0 ||
+        form.discountPrice > form.price)
     ) {
-      setError(
+      toast.error(
         "Discount price must be between zero and regular price."
       );
       return;
     }
 
     if (!Number.isInteger(form.stock) || form.stock < 0) {
-      setError("Stock must be a valid non-negative whole number.");
+      toast.error("Stock must be a valid non-negative whole number.");
+      return;
+    }
+
+    if (!form.unit.trim()) {
+      toast.error("Product unit is required.");
+      return;
+    }
+
+    if (!form.description.trim()) {
+      toast.error("Product description is required.");
       return;
     }
 
@@ -219,43 +326,60 @@ export default function NewManagerProductPage() {
       setSaving(true);
       setUploading(true);
 
-      // Upload image to ImgBB
+      // Upload image
       const imageUrl = await uploadImageToImgBB(selectedImage);
 
       setUploading(false);
 
-      // Save product
-      await createManagerProduct({
-        ...form,
-        name: form.name.trim(),
-        slug: form.slug.trim(),
-        description: form.description.trim(),
-        image: imageUrl,
-        discountPrice:
-          form.discountPrice === null ||
-          form.discountPrice === undefined ||
-          Number.isNaN(form.discountPrice)
-            ? null
-            : form.discountPrice,
-      });
+      // Save product using JWT
+      await runWithFreshToken((token) =>
+        createManagerProduct(
+          {
+            ...form,
+            name: form.name.trim(),
+            slug: form.slug.trim(),
+            description: form.description.trim(),
+            unit: form.unit.trim(),
+            image: imageUrl,
+            discountPrice:
+              form.discountPrice === null ||
+              form.discountPrice === undefined ||
+              Number.isNaN(form.discountPrice)
+                ? null
+                : form.discountPrice,
+          },
+          token
+        )
+      );
+
+      toast.success("Product created successfully!");
 
       router.push("/dashboard/store-manager/products");
       router.refresh();
     } catch (err) {
-      setError(
+      const message =
         err instanceof Error
           ? err.message
-          : "Failed to create product."
-      );
+          : "Failed to create product.";
+
+      setError(message);
+      toast.error(message);
     } finally {
       setSaving(false);
       setUploading(false);
     }
   };
 
+  if (isTokenLoading) {
+    return (
+      <div className="flex min-h-100 items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto max-w-4xl space-y-6 p-4 md:p-6">
-
       {/* Header */}
       <div>
         <Link
@@ -287,7 +411,6 @@ export default function NewManagerProductPage() {
         className="space-y-6 rounded-xl border bg-card p-5 md:p-7"
       >
         <div className="grid gap-5 md:grid-cols-2">
-
           {/* Product Name */}
           <div className="space-y-2">
             <label className="text-sm font-medium">
@@ -359,17 +482,15 @@ export default function NewManagerProductPage() {
             )}
           </div>
 
-          {/* Product Image - ImgBB */}
+          {/* Product Image */}
           <div className="space-y-2">
             <label className="text-sm font-medium">
               Product Image *
             </label>
 
             <div className="rounded-xl border-2 border-dashed border-gray-300 p-4 transition hover:border-primary">
-
               {previewImage ? (
                 <div className="flex flex-col items-center gap-3">
-
                   <div className="relative h-40 w-full max-w-55 overflow-hidden rounded-lg border">
                     <Image
                       src={previewImage}
@@ -409,7 +530,6 @@ export default function NewManagerProductPage() {
                 </div>
               ) : (
                 <label className="flex cursor-pointer flex-col items-center justify-center py-6 text-center">
-
                   <ImagePlus className="mb-3 h-10 w-10 text-muted-foreground" />
 
                   <span className="text-sm font-semibold">
@@ -536,7 +656,6 @@ export default function NewManagerProductPage() {
 
         {/* Buttons */}
         <div className="flex flex-col-reverse justify-end gap-3 border-t pt-5 sm:flex-row">
-
           <Link
             href="/dashboard/store-manager/products"
             className="rounded-lg border px-5 py-2.5 text-center text-sm font-medium hover:bg-muted"

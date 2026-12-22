@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 
 import { authClient } from "@/lib/auth-client";
+import { useJwt } from "@/providers/JwtProvider";
 
 import {
   getMyOrders,
@@ -68,10 +69,12 @@ interface WishlistResponse {
   items?: unknown;
 }
 
-const fetchCustomerDashboardData = async () => {
+const fetchCustomerDashboardData = async (
+  accessToken: string
+) => {
   const [orderData, orderCount] = await Promise.all([
-    getMyOrders(),
-    getMyOrderCount(),
+    getMyOrders(accessToken),
+    getMyOrderCount(accessToken),
   ]);
 
   return {
@@ -145,6 +148,11 @@ export default function CustomerDashboardPage() {
 
   const { data: session, isPending } = authClient.useSession();
 
+  const {
+    accessToken,
+    isTokenLoading,
+  } = useJwt();
+
   const [orders, setOrders] = useState<CustomerOrder[]>([]);
   const [totalOrders, setTotalOrders] = useState(0);
 
@@ -184,13 +192,15 @@ export default function CustomerDashboardPage() {
     }
   }, [isPending, session, role, router]);
 
-  // Load customer orders
+  // Load customer orders using JWT
   const loadOrders = useCallback(async () => {
+    if (!accessToken) return;
+
     try {
       setOrdersLoading(true);
       setOrdersError("");
 
-      const data = await fetchCustomerDashboardData();
+      const data = await fetchCustomerDashboardData(accessToken);
 
       setOrders(data.orders);
       setTotalOrders(data.totalOrders);
@@ -203,7 +213,7 @@ export default function CustomerDashboardPage() {
     } finally {
       setOrdersLoading(false);
     }
-  }, []);
+  }, [accessToken]);
 
   // Load profile, cart and wishlist
   const loadDashboardDetails = useCallback(async () => {
@@ -296,7 +306,13 @@ export default function CustomerDashboardPage() {
 
   // Initial dashboard loading
   useEffect(() => {
-    if (isPending || !session || role !== "customer") {
+    if (
+      isPending ||
+      !session ||
+      role !== "customer" ||
+      isTokenLoading ||
+      !accessToken
+    ) {
       return;
     }
 
@@ -312,6 +328,8 @@ export default function CustomerDashboardPage() {
     isPending,
     session,
     role,
+    isTokenLoading,
+    accessToken,
     loadOrders,
     loadDashboardDetails,
   ]);
@@ -339,7 +357,12 @@ export default function CustomerDashboardPage() {
   }, [loadOrders, loadDashboardDetails]);
 
   // Loading and authentication state
-  if (isPending || !session || role !== "customer") {
+  if (
+    isPending ||
+    !session ||
+    role !== "customer" ||
+    isTokenLoading
+  ) {
     return (
       <div className="flex min-h-[70vh] items-center justify-center">
         <div className="flex flex-col items-center gap-3">

@@ -5,6 +5,11 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
+import toast from "react-hot-toast";
+
+import { useJwt } from "@/providers/JwtProvider";
+import { apiFetch } from "@/lib/api-fetch";
+
 import {
   ArrowLeft,
   ShoppingBag,
@@ -18,7 +23,6 @@ import {
   CreditCard,
 } from "lucide-react";
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
 const DELIVERY_CHARGE = 60;
 
 interface CartItem {
@@ -63,6 +67,12 @@ type PaymentMethod = "cod" | "stripe";
 export default function CheckoutPage() {
   const router = useRouter();
 
+  const {
+    accessToken,
+    isTokenLoading,
+    refreshAccessToken,
+  } = useJwt();
+
   const [cart, setCart] = useState<CartData | null>(null);
   const [loading, setLoading] = useState(true);
   const [placingOrder, setPlacingOrder] = useState(false);
@@ -83,21 +93,51 @@ export default function CheckoutPage() {
 
   // Fetch Cart
   useEffect(() => {
+    if (isTokenLoading) return;
+
+    if (!accessToken) {
+      router.replace(
+        `/sign-in?callbackURL=${encodeURIComponent("/checkout")}`
+      );
+      return;
+    }
+
+    const controller = new AbortController();
+
     const fetchCart = async () => {
       try {
-        if (!API_URL) {
-          throw new Error("API URL is not configured.");
-        }
-
-        const response = await fetch(`${API_URL}/api/cart`, {
-          credentials: "include",
+        let response = await apiFetch("/api/cart", {
+          method: "GET",
+          accessToken,
           cache: "no-store",
+          signal: controller.signal,
         });
 
-        const result = await response.json();
+        let result = await response.json();
+
+        // Retry once if token expired
+        if (response.status === 401) {
+          const newToken = await refreshAccessToken();
+
+          if (!newToken) {
+            router.replace(
+              `/sign-in?callbackURL=${encodeURIComponent("/checkout")}`
+            );
+            return;
+          }
+
+          response = await apiFetch("/api/cart", {
+            method: "GET",
+            accessToken: newToken,
+            cache: "no-store",
+            signal: controller.signal,
+          });
+
+          result = await response.json();
+        }
 
         if (response.status === 401) {
-          router.push(
+          router.replace(
             `/sign-in?callbackURL=${encodeURIComponent("/checkout")}`
           );
           return;
@@ -113,17 +153,39 @@ export default function CheckoutPage() {
         }
 
         setCart(result.data);
+        setError("");
       } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Something went wrong."
-        );
+        if (err instanceof Error && err.name === "AbortError") {
+          return;
+        }
+
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Something went wrong.";
+
+        setError(message);
+        toast.error(message);
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     };
 
-    fetchCart();
-  }, [router]);
+    Promise.resolve().then(() => {
+      if (!controller.signal.aborted) {
+        void fetchCart();
+      }
+    });
+
+    return () => controller.abort();
+  }, [
+    accessToken,
+    isTokenLoading,
+    refreshAccessToken,
+    router,
+  ]);
 
   // Shipping Input Handler
   const handleChange = (
@@ -142,28 +204,53 @@ export default function CheckoutPage() {
   ) => {
     event.preventDefault();
 
-    if (!API_URL || !cart) return;
+    if (!cart) {
+      toast.error("Your cart is empty.");
+      return;
+    }
+
+    if (!accessToken) {
+      router.push(
+        `/sign-in?callbackURL=${encodeURIComponent("/checkout")}`
+      );
+      return;
+    }
 
     try {
       setPlacingOrder(true);
       setError("");
 
-      const response = await fetch(
-        `${API_URL}/api/orders/checkout`,
-        {
+      const sendOrderRequest = async (token: string) => {
+        return apiFetch("/api/orders/checkout", {
           method: "POST",
+          accessToken: token,
           headers: {
             "Content-Type": "application/json",
           },
-          credentials: "include",
           body: JSON.stringify({
             paymentMethod,
             shippingAddress,
           }),
-        }
-      );
+        });
+      };
 
-      const result = await response.json();
+      let response = await sendOrderRequest(accessToken);
+      let result = await response.json();
+
+      // Refresh expired token and retry once
+      if (response.status === 401) {
+        const newToken = await refreshAccessToken();
+
+        if (!newToken) {
+          router.push(
+            `/sign-in?callbackURL=${encodeURIComponent("/checkout")}`
+          );
+          return;
+        }
+
+        response = await sendOrderRequest(newToken);
+        result = await response.json();
+      }
 
       if (response.status === 401) {
         router.push(
@@ -173,7 +260,9 @@ export default function CheckoutPage() {
       }
 
       if (!response.ok || !result.success) {
-        throw new Error(result.message || "Failed to place order.");
+        throw new Error(
+          result.message || "Failed to place order."
+        );
       }
 
       // Stripe Online Payment
@@ -185,6 +274,8 @@ export default function CheckoutPage() {
             "Stripe checkout URL was not returned."
           );
         }
+
+        toast.success("Redirecting to secure payment...");
 
         window.location.assign(checkoutUrl);
         return;
@@ -202,20 +293,29 @@ export default function CheckoutPage() {
       setCreatedOrders(orders);
 
       window.dispatchEvent(new Event("cart-updated"));
+
+      toast.success("Your order has been placed successfully!");
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Order placement failed."
-      );
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Order placement failed.";
+
+      setError(message);
+      toast.error(message);
     } finally {
       setPlacingOrder(false);
     }
   };
 
   // Loading Screen
-  if (loading) {
+  if (loading || isTokenLoading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2 className="animate-spin text-emerald-600" size={35} />
+        <Loader2
+          className="animate-spin text-emerald-600"
+          size={35}
+        />
       </div>
     );
   }
@@ -231,7 +331,10 @@ export default function CheckoutPage() {
       <main className="flex min-h-[70vh] items-center justify-center bg-slate-50 px-4 py-16">
         <div className="w-full max-w-xl rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
           <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-50">
-            <CheckCircle2 size={45} className="text-emerald-600" />
+            <CheckCircle2
+              size={45}
+              className="text-emerald-600"
+            />
           </div>
 
           <h1 className="mt-6 text-3xl font-extrabold text-slate-900">
@@ -358,7 +461,10 @@ export default function CheckoutPage() {
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
               <div className="mb-6 flex items-center gap-3">
                 <div className="rounded-xl bg-emerald-50 p-3">
-                  <MapPin className="text-emerald-600" size={23} />
+                  <MapPin
+                    className="text-emerald-600"
+                    size={23}
+                  />
                 </div>
 
                 <div>
@@ -591,7 +697,10 @@ export default function CheckoutPage() {
           {/* Right Column - Order Summary */}
           <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:sticky lg:top-24">
             <div className="flex items-center gap-2">
-              <Package size={21} className="text-emerald-600" />
+              <Package
+                size={21}
+                className="text-emerald-600"
+              />
 
               <h2 className="text-xl font-bold text-slate-900">
                 Your Order
@@ -679,7 +788,10 @@ export default function CheckoutPage() {
             >
               {placingOrder ? (
                 <>
-                  <Loader2 size={20} className="animate-spin" />
+                  <Loader2
+                    size={20}
+                    className="animate-spin"
+                  />
                   Processing...
                 </>
               ) : (

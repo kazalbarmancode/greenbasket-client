@@ -1,5 +1,6 @@
 
 import type { FeaturedProductsResponse, Product } from "@/types/product";
+import { apiFetch } from "@/lib/api-fetch";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -129,7 +130,7 @@ function buildProductQuery(params: ProductQueryParams = {}) {
 }
 
 // ===============================
-// Featured Products
+// Featured Products (Public)
 // ===============================
 
 export async function getFeaturedProducts(): Promise<Product[]> {
@@ -312,7 +313,7 @@ export async function updateProductFeatured(
 }
 
 // ===============================
-// Single Product Details
+// Single Product Details (Public)
 // ===============================
 
 export async function getProductBySlug(
@@ -336,15 +337,17 @@ export async function getProductBySlug(
 }
 
 // ===============================
-// Store Manager: Get Own Store Products
+// Store Manager: Get Own Store Products (JWT)
 // ===============================
 
-export const getManagerProducts = async (): Promise<Product[]> => {
-  const response = await fetch(
-    `${getApiUrl()}/api/products/manager/my-store`,
+export const getManagerProducts = async (
+  accessToken: string
+): Promise<Product[]> => {
+  const response = await apiFetch(
+    "/api/products/manager/my-store",
     {
       method: "GET",
-      credentials: "include",
+      accessToken,
       cache: "no-store",
     }
   );
@@ -353,7 +356,8 @@ export const getManagerProducts = async (): Promise<Product[]> => {
 
   if (!response.ok || !result.success) {
     throw new Error(
-      result.message || "Failed to fetch your products"
+      result.message ||
+        `Failed to fetch your products (${response.status})`
     );
   }
 
@@ -361,17 +365,18 @@ export const getManagerProducts = async (): Promise<Product[]> => {
 };
 
 // ===============================
-// Store Manager: Create Product
+// Store Manager: Create Product (JWT)
 // ===============================
 
 export const createManagerProduct = async (
-  data: ManagerProductInput
+  data: ManagerProductInput,
+  accessToken: string
 ): Promise<Product> => {
-  const response = await fetch(
-    `${getApiUrl()}/api/products/manager`,
+  const response = await apiFetch(
+    "/api/products/manager",
     {
       method: "POST",
-      credentials: "include",
+      accessToken,
       headers: {
         "Content-Type": "application/json",
       },
@@ -397,18 +402,19 @@ export const createManagerProduct = async (
 };
 
 // ===============================
-// Store Manager: Update Own Product
+// Store Manager: Update Own Product (JWT)
 // ===============================
 
 export const updateManagerProduct = async (
   productId: string,
-  data: Partial<ManagerProductInput>
+  data: Partial<ManagerProductInput>,
+  accessToken: string
 ): Promise<Product> => {
-  const response = await fetch(
-    `${getApiUrl()}/api/products/manager/${productId}`,
+  const response = await apiFetch(
+    `/api/products/manager/${encodeURIComponent(productId)}`,
     {
       method: "PATCH",
-      credentials: "include",
+      accessToken,
       headers: {
         "Content-Type": "application/json",
       },
@@ -432,19 +438,21 @@ export const updateManagerProduct = async (
 
   return result.data;
 };
+
 // ===============================
-// Store Manager: Update Product Stock
+// Store Manager: Update Product Stock (JWT)
 // ===============================
 
 export const updateManagerProductStock = async (
   productId: string,
-  stock: number
+  stock: number,
+  accessToken: string
 ): Promise<ProductMutationResponse> => {
-  const response = await fetch(
-    `${getApiUrl()}/api/products/manager/${productId}/stock`,
+  const response = await apiFetch(
+    `/api/products/manager/${encodeURIComponent(productId)}/stock`,
     {
       method: "PATCH",
-      credentials: "include",
+      accessToken,
       headers: {
         "Content-Type": "application/json",
       },
@@ -455,25 +463,28 @@ export const updateManagerProductStock = async (
   const result: ProductMutationResponse = await response.json();
 
   if (!response.ok || !result.success) {
-    throw new Error(result.message || "Failed to update product stock");
+    throw new Error(
+      result.message || "Failed to update product stock"
+    );
   }
 
   return result;
 };
 
 // ===============================
-// Store Manager: Activate / Deactivate Product
+// Store Manager: Activate / Deactivate Product (JWT)
 // ===============================
 
 export const updateManagerProductStatus = async (
   productId: string,
-  isActive: boolean
+  isActive: boolean,
+  accessToken: string
 ): Promise<ProductMutationResponse> => {
-  const response = await fetch(
-    `${getApiUrl()}/api/products/manager/${productId}/status`,
+  const response = await apiFetch(
+    `/api/products/manager/${encodeURIComponent(productId)}/status`,
     {
       method: "PATCH",
-      credentials: "include",
+      accessToken,
       headers: {
         "Content-Type": "application/json",
       },
@@ -484,7 +495,9 @@ export const updateManagerProductStatus = async (
   const result: ProductMutationResponse = await response.json();
 
   if (!response.ok || !result.success) {
-    throw new Error(result.message || "Failed to update product status");
+    throw new Error(
+      result.message || "Failed to update product status"
+    );
   }
 
   return result;

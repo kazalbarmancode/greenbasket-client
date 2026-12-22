@@ -1,7 +1,13 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
+
+import { authClient } from "@/lib/auth-client";
+import { useJwt } from "@/providers/JwtProvider";
+import { apiFetch } from "@/lib/api-fetch";
+
 import {
   Search,
   ShoppingBag,
@@ -74,6 +80,10 @@ interface OrdersResponse {
   data: Order[];
 }
 
+interface ApiError extends Error {
+  status?: number;
+}
+
 const ORDER_STATUSES: OrderStatus[] = [
   "pending",
   "confirmed",
@@ -109,7 +119,32 @@ const formatStatus = (status: string) =>
 const formatCurrency = (amount: number) =>
   `৳${Number(amount || 0).toLocaleString("en-BD")}`;
 
+async function parseResponse<T>(response: Response): Promise<T> {
+  const result = await response.json();
+
+  if (!response.ok || !result.success) {
+    const error = new Error(
+      result.message || "Something went wrong."
+    ) as ApiError;
+
+    error.status = response.status;
+    throw error;
+  }
+
+  return result as T;
+}
+
 export default function AdminOrdersPage() {
+  const router = useRouter();
+
+  const { data: session, isPending } = authClient.useSession();
+
+  const {
+    accessToken,
+    isTokenLoading,
+    refreshAccessToken,
+  } = useJwt();
+
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -119,72 +154,183 @@ export default function AdminOrdersPage() {
   const [updatingId, setUpdatingId] = useState("");
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
 
-  // Fetch all orders
-  const fetchOrders = useCallback(async () => {
-    try {
-      setLoading(true);
-      setError("");
-
+  const role = session?.user
+  ? (session.user as { role?: string }).role
+  : undefined;
+  // JWT request helper with automatic token refresh.
+  const runWithFreshToken = useCallback(
+    async (
+      request: (token: string) => Promise<Response>
+    ): Promise<Response> => {
       if (!API_URL) {
         throw new Error("API URL is not configured.");
       }
 
-      const response = await fetch(
-        `${API_URL}/api/orders/admin/all`,
-        {
-          method: "GET",
-          credentials: "include",
-          cache: "no-store",
+      let token = accessToken;
+
+      if (!token) {
+        token = await refreshAccessToken();
+      }
+
+      if (!token) {
+        toast.error("Please login to continue.");
+        router.replace(
+          "/sign-in?callbackURL=/dashboard/admin/orders"
+        );
+        throw new Error("Authentication required.");
+      }
+
+      let response = await request(token);
+
+      if (response.status === 401) {
+        const newToken = await refreshAccessToken();
+
+        if (!newToken) {
+          toast.error("Your session has expired. Please login again.");
+
+          router.replace(
+            "/sign-in?callbackURL=/dashboard/admin/orders"
+          );
+
+          throw new Error("Authentication required.");
         }
-      );
 
-      const result: OrdersResponse = await response.json();
-
-      if (!response.ok || !result.success) {
-        throw new Error(result.message || "Failed to load orders.");
+        response = await request(newToken);
       }
 
-      setOrders(Array.isArray(result.data) ? result.data : []);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Something went wrong."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-useEffect(() => {
-  let ignore = false;
+      if (response.status === 401) {
+        toast.error("Authentication failed. Please login again.");
 
-  const loadOrders = async () => {
-    try {
-      await fetchOrders();
-    } catch (error) {
-      if (!ignore) {
-        console.error("Failed to load orders:", error);
+        router.replace(
+          "/sign-in?callbackURL=/dashboard/admin/orders"
+        );
+
+        throw new Error("Authentication failed.");
+      }
+
+      return response;
+    },
+    [accessToken, refreshAccessToken, router]
+  );
+
+  // Fetch all orders.
+  const fetchOrders = useCallback(
+    async (showSuccess = false) => {
+      try {
+        setLoading(true);
+        setError("");
+
+        const response = await runWithFreshToken((token) =>
+          apiFetch("/api/orders/admin/all", {
+            method: "GET",
+            accessToken: token,
+            cache: "no-store",
+          })
+        );
+
+        const result = await parseResponse<OrdersResponse>(response);
+
+        setOrders(
+          Array.isArray(result.data) ? result.data : []
+        );
+
+        if (showSuccess) {
+          toast.success("Orders refreshed successfully.");
+        }
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Failed to load orders.";
+
+        setError(message);
+
+        if (message !== "Authentication required." &&
+            message !== "Authentication failed.") {
+          toast.error(message);
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [runWithFreshToken]
+  );
+
+  // Authentication and role verification.
+  useEffect(() => {
+    if (isPending || isTokenLoading) return;
+
+    if (!session?.user || !accessToken) {
+      toast.error("Please login to access admin orders.");
+
+      router.replace(
+        "/sign-in?callbackURL=/dashboard/admin/orders"
+      );
+      return;
+    }
+
+    if (role !== "admin") {
+      toast.error("Admin permission required.");
+
+      if (role === "store_manager") {
+        router.replace("/dashboard/store-manager");
+      } else if (role === "customer") {
+        router.replace("/dashboard");
+      } else {
+        router.replace("/");
       }
     }
-  };
+  }, [
+    isPending,
+    isTokenLoading,
+    session,
+    accessToken,
+    role,
+    router,
+  ]);
 
-  void loadOrders();
+  // Initial order loading.
+  useEffect(() => {
+    if (isPending || isTokenLoading) return;
+    if (!session?.user || !accessToken || role !== "admin") return;
 
-  return () => {
-    ignore = true;
-  };
-}, [fetchOrders]);
+    let cancelled = false;
 
-  // Search and filters
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        void fetchOrders();
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    isPending,
+    isTokenLoading,
+    session,
+    accessToken,
+    role,
+    fetchOrders,
+  ]);
+
+  // Search and filters.
   const filteredOrders = useMemo(() => {
     const searchValue = search.trim().toLowerCase();
 
     return orders.filter((order) => {
       const matchesSearch =
         order.orderNumber?.toLowerCase().includes(searchValue) ||
-        order.shippingAddress?.fullName?.toLowerCase().includes(searchValue) ||
-        order.shippingAddress?.phone?.toLowerCase().includes(searchValue);
+        order.shippingAddress?.fullName
+          ?.toLowerCase()
+          .includes(searchValue) ||
+        order.shippingAddress?.phone
+          ?.toLowerCase()
+          .includes(searchValue);
 
       const matchesStatus =
-        statusFilter === "all" || order.orderStatus === statusFilter;
+        statusFilter === "all" ||
+        order.orderStatus === statusFilter;
 
       const matchesPayment =
         paymentFilter === "all" ||
@@ -194,7 +340,7 @@ useEffect(() => {
     });
   }, [orders, search, statusFilter, paymentFilter]);
 
-  // Update order status
+  // Update order status.
   const handleStatusChange = async (
     order: Order,
     nextStatus: OrderStatus
@@ -211,31 +357,25 @@ useEffect(() => {
       setUpdatingId(order._id);
       setError("");
 
-      if (!API_URL) {
-        throw new Error("API URL is not configured.");
-      }
-
-      const response = await fetch(
-        `${API_URL}/api/orders/admin/${order._id}/status`,
-        {
-          method: "PATCH",
-          credentials: "include",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            orderStatus: nextStatus,
-          }),
-        }
+      const response = await runWithFreshToken((token) =>
+        apiFetch(
+          `/api/orders/admin/${encodeURIComponent(order._id)}/status`,
+          {
+            method: "PATCH",
+            accessToken: token,
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              orderStatus: nextStatus,
+            }),
+          }
+        )
       );
 
-      const result = await response.json();
+      await parseResponse<{ success: boolean }>(response);
 
-      if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || "Failed to update order status."
-        );
-      }
+      const updatedAt = new Date().toISOString();
 
       setOrders((current) =>
         current.map((item) =>
@@ -243,7 +383,7 @@ useEffect(() => {
             ? {
                 ...item,
                 orderStatus: nextStatus,
-                updatedAt: new Date().toISOString(),
+                updatedAt,
               }
             : item
         )
@@ -251,33 +391,69 @@ useEffect(() => {
 
       setSelectedOrder((current) =>
         current?._id === order._id
-          ? { ...current, orderStatus: nextStatus }
+          ? {
+              ...current,
+              orderStatus: nextStatus,
+              updatedAt,
+            }
           : current
       );
+
+      toast.success("Order status updated successfully.");
     } catch (err) {
-      setError(
+      const message =
         err instanceof Error
           ? err.message
-          : "Failed to update order status."
-      );
+          : "Failed to update order status.";
+
+      setError(message);
+
+      if (
+        message !== "Authentication required." &&
+        message !== "Authentication failed."
+      ) {
+        toast.error(message);
+      }
     } finally {
       setUpdatingId("");
     }
   };
 
-  // Statistics
+  // Statistics.
   const totalOrders = orders.length;
+
   const pendingOrders = orders.filter(
     (order) => order.orderStatus === "pending"
   ).length;
+
   const confirmedOrders = orders.filter(
     (order) =>
       order.orderStatus === "confirmed" ||
       order.orderStatus === "processing"
   ).length;
+
   const deliveredOrders = orders.filter(
     (order) => order.orderStatus === "delivered"
   ).length;
+
+  if (
+    isPending ||
+    isTokenLoading ||
+    !session?.user ||
+    !accessToken ||
+    role !== "admin"
+  ) {
+    return (
+      <div className="flex min-h-[70vh] items-center justify-center">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2 className="h-8 w-8 animate-spin text-green-600" />
+          <p className="text-sm text-muted-foreground">
+            Verifying admin access...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <main className="min-h-screen bg-slate-50 p-4 sm:p-6 lg:p-8">
@@ -289,13 +465,14 @@ useEffect(() => {
             <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">
               Order Management
             </h1>
+
             <p className="mt-1 text-sm text-slate-500">
               Monitor customer orders, payments and delivery status.
             </p>
           </div>
 
           <button
-            onClick={fetchOrders}
+            onClick={() => void fetchOrders(true)}
             disabled={loading || !!updatingId}
             className="inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-100 disabled:opacity-50"
           >
@@ -309,7 +486,6 @@ useEffect(() => {
 
         {/* Statistics */}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-
           <StatCard
             title="Total Orders"
             value={totalOrders}
@@ -337,7 +513,6 @@ useEffect(() => {
             icon={<CheckCircle2 size={24} />}
             iconClass="bg-green-50 text-green-600"
           />
-
         </div>
 
         {/* Error */}
@@ -350,12 +525,12 @@ useEffect(() => {
 
         {/* Search and filters */}
         <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm lg:flex-row">
-
           <div className="relative flex-1">
             <Search
               size={18}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
             />
+
             <input
               type="text"
               placeholder="Search order number, customer or phone..."
@@ -371,12 +546,14 @@ useEffect(() => {
                 size={16}
                 className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
               />
+
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 bg-white py-2.5 pl-9 pr-4 text-sm text-slate-700 outline-none focus:border-green-500 sm:min-w-44"
               >
                 <option value="all">All Order Status</option>
+
                 {ORDER_STATUSES.map((status) => (
                   <option key={status} value={status}>
                     {formatStatus(status)}
@@ -401,11 +578,11 @@ useEffect(() => {
 
         {/* Orders Table */}
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-
           <div className="border-b border-slate-200 px-5 py-4">
             <h2 className="font-semibold text-slate-900">
               All Orders
             </h2>
+
             <p className="mt-1 text-xs text-slate-500">
               Showing {filteredOrders.length} of {totalOrders} orders
             </p>
@@ -419,9 +596,11 @@ useEffect(() => {
           ) : filteredOrders.length === 0 ? (
             <div className="flex min-h-64 flex-col items-center justify-center px-4 text-center">
               <ShoppingBag size={42} className="text-slate-300" />
+
               <h3 className="mt-3 font-semibold text-slate-700">
                 No orders found
               </h3>
+
               <p className="mt-1 text-sm text-slate-500">
                 Try changing your search or filters.
               </p>
@@ -429,7 +608,6 @@ useEffect(() => {
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full min-w-250 text-left text-sm">
-
                 <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                   <tr>
                     <th className="px-5 py-4 font-semibold">Order</th>
@@ -453,6 +631,7 @@ useEffect(() => {
                         <p className="font-semibold text-slate-800">
                           {order.orderNumber}
                         </p>
+
                         <p className="mt-1 text-xs text-slate-400">
                           #{order._id.slice(-6)}
                         </p>
@@ -462,6 +641,7 @@ useEffect(() => {
                         <p className="font-medium text-slate-800">
                           {order.shippingAddress?.fullName || "Customer"}
                         </p>
+
                         <p className="mt-1 text-xs text-slate-500">
                           {order.shippingAddress?.phone || "N/A"}
                         </p>
@@ -471,8 +651,11 @@ useEffect(() => {
                         <p className="font-semibold text-slate-700">
                           {order.items?.length || 0} products
                         </p>
+
                         <p className="mt-1 max-w-40 truncate text-xs text-slate-500">
-                          {order.items?.map((item) => item.productName).join(", ")}
+                          {order.items
+                            ?.map((item) => item.productName)
+                            .join(", ")}
                         </p>
                       </td>
 
@@ -482,12 +665,11 @@ useEffect(() => {
 
                       <td className="px-5 py-4">
                         <span
-                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
-                            PAYMENT_STYLES[order.paymentStatus]
-                          }`}
+                          className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${PAYMENT_STYLES[order.paymentStatus]}`}
                         >
                           {formatStatus(order.paymentStatus)}
                         </span>
+
                         <p className="mt-1 text-xs uppercase text-slate-400">
                           {order.paymentMethod}
                         </p>
@@ -507,9 +689,7 @@ useEffect(() => {
                               e.target.value as OrderStatus
                             )
                           }
-                          className={`max-w-44 rounded-full border-0 px-3 py-2 text-xs font-semibold outline-none disabled:cursor-not-allowed disabled:opacity-60 ${
-                            STATUS_STYLES[order.orderStatus]
-                          }`}
+                          className={`max-w-44 rounded-full border-0 px-3 py-2 text-xs font-semibold outline-none disabled:cursor-not-allowed disabled:opacity-60 ${STATUS_STYLES[order.orderStatus]}`}
                         >
                           {ORDER_STATUSES.map((status) => (
                             <option key={status} value={status}>
@@ -571,6 +751,7 @@ useEffect(() => {
                 >
                   Order Details
                 </h2>
+
                 <p className="mt-1 text-xs text-slate-500">
                   {selectedOrder.orderNumber}
                 </p>
@@ -586,33 +767,37 @@ useEffect(() => {
             </div>
 
             <div className="space-y-6 p-5">
-
               {/* Order summary */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-xl bg-slate-50 p-4">
-                  <p className="text-xs text-slate-500">Order Status</p>
+                  <p className="text-xs text-slate-500">
+                    Order Status
+                  </p>
+
                   <span
-                    className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
-                      STATUS_STYLES[selectedOrder.orderStatus]
-                    }`}
+                    className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${STATUS_STYLES[selectedOrder.orderStatus]}`}
                   >
                     {formatStatus(selectedOrder.orderStatus)}
                   </span>
                 </div>
 
                 <div className="rounded-xl bg-slate-50 p-4">
-                  <p className="text-xs text-slate-500">Payment Status</p>
+                  <p className="text-xs text-slate-500">
+                    Payment Status
+                  </p>
+
                   <span
-                    className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${
-                      PAYMENT_STYLES[selectedOrder.paymentStatus]
-                    }`}
+                    className={`mt-2 inline-flex rounded-full px-3 py-1 text-xs font-semibold ${PAYMENT_STYLES[selectedOrder.paymentStatus]}`}
                   >
                     {formatStatus(selectedOrder.paymentStatus)}
                   </span>
                 </div>
 
                 <div className="rounded-xl bg-slate-50 p-4">
-                  <p className="text-xs text-slate-500">Total Amount</p>
+                  <p className="text-xs text-slate-500">
+                    Total Amount
+                  </p>
+
                   <p className="mt-2 text-xl font-bold text-green-700">
                     {formatCurrency(selectedOrder.totalAmount)}
                   </p>
@@ -621,16 +806,17 @@ useEffect(() => {
 
               {/* Customer and delivery */}
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-
                 <div>
                   <h3 className="mb-3 flex items-center gap-2 font-semibold text-slate-800">
                     <UserRound size={17} className="text-green-600" />
                     Customer Information
                   </h3>
+
                   <div className="space-y-2 rounded-xl border border-slate-200 p-4 text-sm">
                     <p className="font-semibold text-slate-800">
                       {selectedOrder.shippingAddress?.fullName || "N/A"}
                     </p>
+
                     <p className="text-slate-500">
                       {selectedOrder.shippingAddress?.phone || "N/A"}
                     </p>
@@ -642,16 +828,20 @@ useEffect(() => {
                     <MapPin size={17} className="text-green-600" />
                     Delivery Address
                   </h3>
+
                   <div className="rounded-xl border border-slate-200 p-4 text-sm text-slate-600">
                     <p>
                       {selectedOrder.shippingAddress?.address || "N/A"}
                     </p>
+
                     <p>
                       {selectedOrder.shippingAddress?.city || "N/A"}
                     </p>
+
                     {selectedOrder.shippingAddress?.postalCode && (
                       <p>
-                        Postal Code: {selectedOrder.shippingAddress.postalCode}
+                        Postal Code:{" "}
+                        {selectedOrder.shippingAddress.postalCode}
                       </p>
                     )}
                   </div>
@@ -688,6 +878,7 @@ useEffect(() => {
                         <p className="truncate text-sm font-semibold text-slate-800">
                           {item.productName}
                         </p>
+
                         <p className="mt-1 text-xs text-slate-500">
                           {formatCurrency(item.price)} × {item.quantity}
                         </p>
@@ -713,15 +904,18 @@ useEffect(() => {
                     label="Subtotal"
                     value={formatCurrency(selectedOrder.subtotal)}
                   />
+
                   <SummaryRow
                     label="Discount"
                     value={`-${formatCurrency(selectedOrder.discount)}`}
                     valueClass="text-green-600"
                   />
+
                   <SummaryRow
                     label="Delivery Charge"
                     value={formatCurrency(selectedOrder.deliveryCharge)}
                   />
+
                   <div className="border-t border-slate-200 pt-3">
                     <SummaryRow
                       label="Total"
@@ -729,8 +923,12 @@ useEffect(() => {
                       bold
                     />
                   </div>
+
                   <div className="flex justify-between border-t border-slate-100 pt-3">
-                    <span className="text-slate-500">Payment Method</span>
+                    <span className="text-slate-500">
+                      Payment Method
+                    </span>
+
                     <span className="font-semibold uppercase text-slate-700">
                       {selectedOrder.paymentMethod}
                     </span>
@@ -741,6 +939,7 @@ useEffect(() => {
               {/* Order date */}
               <div className="flex items-center gap-2 text-xs text-slate-500">
                 <CalendarDays size={15} />
+
                 Ordered on{" "}
                 {selectedOrder.createdAt
                   ? new Date(selectedOrder.createdAt).toLocaleString()
@@ -782,7 +981,6 @@ useEffect(() => {
                     </p>
                   )}
               </div>
-
             </div>
           </div>
         </div>
@@ -808,10 +1006,12 @@ function StatCard({
       <div className="flex items-center justify-between">
         <div>
           <p className="text-sm text-slate-500">{title}</p>
+
           <h2 className="mt-2 text-3xl font-bold text-slate-900">
             {value}
           </h2>
         </div>
+
         <div className={`rounded-lg p-3 ${iconClass}`}>
           {icon}
         </div>
@@ -834,10 +1034,19 @@ function SummaryRow({
 }) {
   return (
     <div className="flex items-center justify-between gap-4">
-      <span className={bold ? "font-bold text-slate-900" : "text-slate-500"}>
+      <span
+        className={
+          bold
+            ? "font-bold text-slate-900"
+            : "text-slate-500"
+        }
+      >
         {label}
       </span>
-      <span className={`${bold ? "text-base font-bold" : "font-medium"} ${valueClass}`}>
+
+      <span
+        className={`${bold ? "text-base font-bold" : "font-medium"} ${valueClass}`}
+      >
         {value}
       </span>
     </div>

@@ -1,9 +1,11 @@
+"use client";
 
-"use client"
+import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
 
-import { useEffect, useMemo, useState } from "react"
-import Link from "next/link"
-import Image from "next/image"
 import {
   Search,
   Plus,
@@ -16,145 +18,232 @@ import {
   Save,
   X,
   Power,
-} from "lucide-react"
+} from "lucide-react";
 
 import {
   getManagerProducts,
   updateManagerProductStock,
   updateManagerProductStatus,
-} from "@/lib/product-api"
+} from "@/lib/product-api";
 
-import { getActiveCategories } from "@/lib/category-api"
+import { getActiveCategories } from "@/lib/category-api";
 
-import type { Product } from "@/types/product"
-import type { Category } from "@/lib/category-api"
+import type { Product } from "@/types/product";
+import type { Category } from "@/lib/category-api";
+
+import { useJwt } from "@/providers/JwtProvider";
+
+const isUnauthorizedError = (error: unknown) => {
+  const message =
+    error instanceof Error ? error.message.toLowerCase() : "";
+
+  return (
+    message.includes("401") ||
+    message.includes("unauthorized") ||
+    message.includes("access token") ||
+    message.includes("token expired") ||
+    message.includes("invalid token")
+  );
+};
 
 export default function ManagerProductsPage() {
-  const [products, setProducts] = useState<Product[]>([])
-  const [categories, setCategories] = useState<Category[]>([])
+  const router = useRouter();
 
-  const [search, setSearch] = useState("")
-  const [category, setCategory] = useState("all")
+  const {
+    accessToken,
+    isTokenLoading,
+    refreshAccessToken,
+  } = useJwt();
 
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
-  const [success, setSuccess] = useState("")
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
 
-  const [reloadKey, setReloadKey] = useState(0)
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("all");
 
-  // Stock editing states
-  const [editingStockId, setEditingStockId] = useState<string | null>(null)
-  const [stockValue, setStockValue] = useState("")
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  // Action loading state
-  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null)
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [editingStockId, setEditingStockId] = useState<string | null>(null);
+  const [stockValue, setStockValue] = useState("");
+
+  const [actionLoadingId, setActionLoadingId] = useState<string | null>(null);
+
+  // JWT request with automatic token refresh
+  const runWithFreshToken = useCallback(
+    async <T,>(
+      request: (token: string) => Promise<T>
+    ): Promise<T> => {
+      if (!accessToken) {
+        throw new Error("Authentication required. Please login again.");
+      }
+
+      try {
+        return await request(accessToken);
+      } catch (err) {
+        if (!isUnauthorizedError(err)) {
+          throw err;
+        }
+
+        const newToken = await refreshAccessToken();
+
+        if (!newToken) {
+          router.replace(
+            `/sign-in?callbackURL=${encodeURIComponent(
+              "/dashboard/store-manager/products"
+            )}`
+          );
+
+          throw new Error("Session expired. Please login again.");
+        }
+
+        return request(newToken);
+      }
+    },
+    [accessToken, refreshAccessToken, router]
+  );
 
   // Fetch products and categories
   useEffect(() => {
-    let cancelled = false
+    if (isTokenLoading) return;
+
+    if (!accessToken) {
+      router.replace(
+        `/sign-in?callbackURL=${encodeURIComponent(
+          "/dashboard/store-manager/products"
+        )}`
+      );
+      return;
+    }
+
+    let cancelled = false;
 
     const fetchData = async () => {
       try {
-        setError("")
+        setError("");
 
         const [productData, categoryData] = await Promise.all([
-          getManagerProducts(),
+          runWithFreshToken((token) => getManagerProducts(token)),
           getActiveCategories(),
-        ])
+        ]);
 
-        if (cancelled) return
+        if (cancelled) return;
 
-        setProducts(productData)
-        setCategories(categoryData)
+        setProducts(productData);
+        setCategories(categoryData);
       } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error ? err.message : "Failed to load products."
-          )
-        }
+        if (cancelled) return;
+
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Failed to load products.";
+
+        setError(message);
+        toast.error(message);
       } finally {
         if (!cancelled) {
-          setLoading(false)
+          setLoading(false);
         }
       }
-    }
+    };
 
-    void fetchData()
+    void fetchData();
 
     return () => {
-      cancelled = true
-    }
-  }, [reloadKey])
+      cancelled = true;
+    };
+  }, [
+    accessToken,
+    isTokenLoading,
+    runWithFreshToken,
+    router,
+    reloadKey,
+  ]);
 
   // Search and category filtering
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
-      const searchTerm = search.toLowerCase()
+      const searchTerm = search.toLowerCase();
 
       const matchesSearch =
         product.name.toLowerCase().includes(searchTerm) ||
-        product.slug.toLowerCase().includes(searchTerm)
+        product.slug.toLowerCase().includes(searchTerm);
 
       const selectedCategoryName = categories.find(
         (item) => item._id === category
-      )?.name
+      )?.name;
 
       const matchesCategory =
         category === "all" ||
         product.categoryId === category ||
-        product.categoryName === selectedCategoryName
+        product.categoryName === selectedCategoryName;
 
-      return matchesSearch && matchesCategory
-    })
-  }, [products, search, category, categories])
+      return matchesSearch && matchesCategory;
+    });
+  }, [products, search, category, categories]);
 
   // Statistics
   const totalStock = products.reduce(
     (total, product) => total + product.stock,
     0
-  )
+  );
 
   const lowStock = products.filter(
-    (product) => product.isActive && product.stock > 0 && product.stock <= 10
-  ).length
+    (product) =>
+      product.isActive &&
+      product.stock > 0 &&
+      product.stock <= 10
+  ).length;
 
   const activeProducts = products.filter(
     (product) => product.isActive
-  ).length
+  ).length;
+
+  // Refresh products
+  const handleRefresh = () => {
+    if (loading) return;
+
+    setLoading(true);
+    setError("");
+    setReloadKey((key) => key + 1);
+  };
 
   // Start stock editing
   const handleEditStock = (product: Product) => {
-    setEditingStockId(product._id)
-    setStockValue(String(product.stock))
-    setError("")
-    setSuccess("")
-  }
+    setEditingStockId(product._id);
+    setStockValue(String(product.stock));
+    setError("");
+  };
 
   // Cancel stock editing
   const handleCancelStock = () => {
-    setEditingStockId(null)
-    setStockValue("")
-  }
+    setEditingStockId(null);
+    setStockValue("");
+  };
 
   // Save stock
   const handleSaveStock = async (productId: string) => {
-    const stock = Number(stockValue)
+    const stock = Number(stockValue);
 
     if (
       stockValue.trim() === "" ||
       !Number.isInteger(stock) ||
       stock < 0
     ) {
-      setError("Stock must be a valid non-negative integer.")
-      return
+      toast.error("Stock must be a valid non-negative integer.");
+      return;
     }
 
     try {
-      setActionLoadingId(productId)
-      setError("")
-      setSuccess("")
+      setActionLoadingId(productId);
+      setError("");
 
-      await updateManagerProductStock(productId, stock)
+      await runWithFreshToken((token) =>
+        updateManagerProductStock(productId, stock, token)
+      );
 
       setProducts((previous) =>
         previous.map((product) =>
@@ -162,38 +251,48 @@ export default function ManagerProductsPage() {
             ? { ...product, stock }
             : product
         )
-      )
+      );
 
-      setEditingStockId(null)
-      setStockValue("")
-      setSuccess("Product stock updated successfully.")
+      setEditingStockId(null);
+      setStockValue("");
+
+      toast.success("Product stock updated successfully.");
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to update stock."
-      )
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Failed to update stock.";
+
+      setError(message);
+      toast.error(message);
     } finally {
-      setActionLoadingId(null)
+      setActionLoadingId(null);
     }
-  }
+  };
 
   // Activate / Deactivate product
   const handleToggleStatus = async (product: Product) => {
-    const nextStatus = !product.isActive
+    const nextStatus = !product.isActive;
 
     const confirmed = window.confirm(
       nextStatus
         ? `Are you sure you want to activate "${product.name}"?`
         : `Are you sure you want to deactivate "${product.name}"?`
-    )
+    );
 
-    if (!confirmed) return
+    if (!confirmed) return;
 
     try {
-      setActionLoadingId(product._id)
-      setError("")
-      setSuccess("")
+      setActionLoadingId(product._id);
+      setError("");
 
-      await updateManagerProductStatus(product._id, nextStatus)
+      await runWithFreshToken((token) =>
+        updateManagerProductStatus(
+          product._id,
+          nextStatus,
+          token
+        )
+      );
 
       setProducts((previous) =>
         previous.map((item) =>
@@ -201,29 +300,40 @@ export default function ManagerProductsPage() {
             ? { ...item, isActive: nextStatus }
             : item
         )
-      )
+      );
 
-      setSuccess(
+      toast.success(
         nextStatus
           ? "Product activated successfully."
           : "Product deactivated successfully."
-      )
+      );
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to update product status."
-      )
+      const message =
+        err instanceof Error
+          ? err.message
+          : "Failed to update product status.";
+
+      setError(message);
+      toast.error(message);
     } finally {
-      setActionLoadingId(null)
+      setActionLoadingId(null);
     }
+  };
+
+  if (isTokenLoading || (loading && !accessToken)) {
+    return (
+      <div className="flex min-h-100 items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin text-primary" />
+      </div>
+    );
   }
 
-  // Loading state
   if (loading) {
     return (
       <div className="flex min-h-100 items-center justify-center">
         <Loader2 className="h-8 w-8 animate-spin text-primary" />
       </div>
-    )
+    );
   }
 
   return (
@@ -243,13 +353,13 @@ export default function ManagerProductsPage() {
         <div className="flex gap-2">
           <button
             type="button"
-            onClick={() => {
-              setLoading(true)
-              setReloadKey((key) => key + 1)
-            }}
-            className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted"
+            onClick={handleRefresh}
+            disabled={loading}
+            className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted disabled:opacity-50"
           >
-            <RefreshCw className="h-4 w-4" />
+            <RefreshCw
+              className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+            />
             Refresh
           </button>
 
@@ -267,17 +377,11 @@ export default function ManagerProductsPage() {
       {error && (
         <div className="flex items-start gap-3 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-700">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
+
           <div>
             <p className="font-semibold">Something went wrong</p>
             <p>{error}</p>
           </div>
-        </div>
-      )}
-
-      {/* Success Message */}
-      {success && (
-        <div className="rounded-lg border border-green-300 bg-green-50 p-4 text-sm text-green-700">
-          {success}
         </div>
       )}
 
@@ -389,8 +493,8 @@ export default function ManagerProductsPage() {
 
               <tbody className="divide-y">
                 {filteredProducts.map((product) => {
-                  const isEditing = editingStockId === product._id
-                  const isBusy = actionLoadingId === product._id
+                  const isEditing = editingStockId === product._id;
+                  const isBusy = actionLoadingId === product._id;
 
                   return (
                     <tr
@@ -458,14 +562,18 @@ export default function ManagerProductsPage() {
                               min="0"
                               step="1"
                               value={stockValue}
-                              onChange={(e) => setStockValue(e.target.value)}
+                              onChange={(e) =>
+                                setStockValue(e.target.value)
+                              }
                               disabled={isBusy}
                               className="h-9 w-20 rounded-md border bg-background px-2 outline-none focus:ring-2 focus:ring-primary"
                             />
 
                             <button
                               type="button"
-                              onClick={() => handleSaveStock(product._id)}
+                              onClick={() =>
+                                handleSaveStock(product._id)
+                              }
                               disabled={isBusy}
                               title="Save stock"
                               className="rounded-md bg-green-600 p-2 text-white hover:bg-green-700 disabled:opacity-50"
@@ -572,7 +680,7 @@ export default function ManagerProductsPage() {
                         </div>
                       </td>
                     </tr>
-                  )
+                  );
                 })}
               </tbody>
             </table>
@@ -580,5 +688,5 @@ export default function ManagerProductsPage() {
         )}
       </div>
     </div>
-  )
+  );
 }

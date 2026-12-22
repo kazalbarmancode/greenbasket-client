@@ -1,15 +1,19 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import toast from "react-hot-toast";
 
 import { authClient } from "@/lib/auth-client";
+import { useJwt } from "@/providers/JwtProvider";
+
 import { getMyStore } from "@/lib/store-api";
 import type { Store as ManagerStore } from "@/lib/store-api";
 
 import { getManagerProducts } from "@/lib/product-api";
+
 import {
   getManagerOrders,
   getManagerSales,
@@ -71,10 +75,25 @@ const statusStyles: Record<string, string> = {
   cancelled: "bg-red-100 text-red-700",
 };
 
+const isUnauthorizedError = (error: unknown) => {
+  if (!(error instanceof Error)) return false;
+
+  return /401|unauthorized|access token|token expired|invalid token/i.test(
+    error.message
+  );
+};
+
 export default function StoreManagerDashboardPage() {
   const router = useRouter();
 
   const { data: session, isPending } = authClient.useSession();
+
+  const {
+    accessToken,
+    isTokenLoading,
+    refreshAccessToken,
+  } = useJwt();
+
   const user = session?.user;
 
   const role =
@@ -89,7 +108,10 @@ export default function StoreManagerDashboardPage() {
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
-  // Authentication protection
+  // =========================================
+  // Authentication Protection
+  // =========================================
+
   useEffect(() => {
     if (isPending) return;
 
@@ -102,93 +124,173 @@ export default function StoreManagerDashboardPage() {
 
     if (role === "admin") {
       router.replace("/dashboard/admin");
-    } else if (role === "customer") {
+      return;
+    }
+
+    if (role === "customer") {
       router.replace("/dashboard/customer");
     }
   }, [isPending, session, role, router]);
 
-  // Load dashboard data
+  // =========================================
+  // Dashboard API Requests
+  // =========================================
+
+  const loadDashboard = useCallback(async () => {
+    if (!accessToken) return;
+
+    setLoading(true);
+    setError("");
+
+    try {
+      const fetchDashboardData = (token: string) =>
+        Promise.allSettled([
+          getMyStore(token),
+          getManagerProducts(token),
+          getManagerOrders(token),
+          getManagerSales(token),
+        ]);
+
+      let results = await fetchDashboardData(accessToken);
+
+      // Retry with a new token if any request returns 401
+      const hasUnauthorizedError = results.some(
+        (result) =>
+          result.status === "rejected" &&
+          isUnauthorizedError(result.reason)
+      );
+
+      if (hasUnauthorizedError) {
+        const newToken = await refreshAccessToken();
+
+        if (!newToken) {
+          router.replace(
+            "/sign-in?callbackURL=/dashboard/store-manager"
+          );
+          return;
+        }
+
+        results = await fetchDashboardData(newToken);
+      }
+
+      const [
+        storeResult,
+        productResult,
+        orderResult,
+        salesResult,
+      ] = results;
+
+      const errors: string[] = [];
+
+      if (storeResult.status === "fulfilled") {
+        setStore(storeResult.value);
+      } else {
+        setStore(null);
+        errors.push("Store information could not be loaded.");
+      }
+
+      if (productResult.status === "fulfilled") {
+        setProducts(productResult.value);
+      } else {
+        setProducts([]);
+        errors.push("Products could not be loaded.");
+      }
+
+      if (orderResult.status === "fulfilled") {
+        setOrders(orderResult.value);
+      } else {
+        setOrders([]);
+        errors.push("Orders could not be loaded.");
+      }
+
+      if (salesResult.status === "fulfilled") {
+        setSales(salesResult.value);
+      } else {
+        setSales(null);
+        errors.push("Sales report could not be loaded.");
+      }
+
+      const errorMessage = errors.join(" ");
+      setError(errorMessage);
+
+      if (errorMessage) {
+        toast.error("Some dashboard information could not be loaded.");
+      }
+    } catch (error) {
+      console.error("Store Manager Dashboard Error:", error);
+
+      setError("Something went wrong while loading dashboard.");
+      toast.error("Failed to load dashboard information.");
+    } finally {
+      setLoading(false);
+    }
+  }, [accessToken, refreshAccessToken, router]);
+
+  // =========================================
+  // Load Dashboard Effect
+  // =========================================
+
   useEffect(() => {
-    if (isPending || !session || role !== "store_manager") {
+    if (
+      isPending ||
+      !session ||
+      role !== "store_manager" ||
+      isTokenLoading ||
+      !accessToken
+    ) {
       return;
     }
 
     let cancelled = false;
 
-    const loadDashboard = async () => {
-      try {
-        const results = await Promise.allSettled([
-          getMyStore(),
-          getManagerProducts(),
-          getManagerOrders(),
-          getManagerSales(),
-        ]);
-
-        if (cancelled) return;
-
-        const [storeResult, productResult, orderResult, salesResult] =
-          results;
-
-        const errors: string[] = [];
-
-        if (storeResult.status === "fulfilled") {
-          setStore(storeResult.value);
-        } else {
-          setStore(null);
-          errors.push("Store information could not be loaded.");
-        }
-
-        if (productResult.status === "fulfilled") {
-          setProducts(productResult.value);
-        } else {
-          setProducts([]);
-          errors.push("Products could not be loaded.");
-        }
-
-        if (orderResult.status === "fulfilled") {
-          setOrders(orderResult.value);
-        } else {
-          setOrders([]);
-          errors.push("Orders could not be loaded.");
-        }
-
-        if (salesResult.status === "fulfilled") {
-          setSales(salesResult.value);
-        } else {
-          setSales(null);
-          errors.push("Sales report could not be loaded.");
-        }
-
-        setError(errors.join(" "));
-      } catch {
-        if (!cancelled) {
-          setError("Something went wrong while loading dashboard.");
-        }
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+    Promise.resolve().then(() => {
+      if (!cancelled) {
+        void loadDashboard();
       }
-    };
-
-    void loadDashboard();
+    });
 
     return () => {
       cancelled = true;
     };
-  }, [isPending, session, role, refreshKey]);
+  }, [
+    isPending,
+    session,
+    role,
+    isTokenLoading,
+    accessToken,
+    refreshKey,
+    loadDashboard,
+  ]);
+
+  // =========================================
+  // Refresh Dashboard
+  // =========================================
 
   const handleRefresh = () => {
-    setLoading(true);
+    if (loading) return;
+
     setError("");
+    setLoading(true);
     setRefreshKey((previous) => previous + 1);
+
+    toast.success("Refreshing dashboard...");
   };
 
-  if (isPending || !session || role !== "store_manager") {
+  // =========================================
+  // Loading / Authentication UI
+  // =========================================
+
+  if (
+    isPending ||
+    isTokenLoading ||
+    !session ||
+    role !== "store_manager"
+  ) {
     return (
       <div className="flex min-h-[70vh] items-center justify-center px-4">
         <div className="flex flex-col items-center gap-3 text-center">
           <Loader2 className="h-9 w-9 animate-spin text-green-600" />
+
           <p className="text-sm text-muted-foreground">
             Loading store dashboard...
           </p>
@@ -199,7 +301,10 @@ export default function StoreManagerDashboardPage() {
 
   const managerName = user?.name || "Store Manager";
 
-  // Dynamic statistics
+  // =========================================
+  // Dynamic Statistics
+  // =========================================
+
   const activeProducts = products.filter(
     (product) => product.isActive === true
   );
@@ -229,7 +334,8 @@ export default function StoreManagerDashboardPage() {
       description: "Active products",
       icon: Package,
       href: "/dashboard/store-manager/products",
-      color: "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
+      color:
+        "bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300",
     },
     {
       title: "Total Orders",
@@ -237,7 +343,8 @@ export default function StoreManagerDashboardPage() {
       description: "Orders received",
       icon: ShoppingBag,
       href: "/dashboard/store-manager/orders",
-      color: "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300",
+      color:
+        "bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300",
     },
     {
       title: "Pending Orders",
@@ -245,7 +352,8 @@ export default function StoreManagerDashboardPage() {
       description: "Awaiting action",
       icon: Clock,
       href: "/dashboard/store-manager/orders",
-      color: "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
+      color:
+        "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
     },
     {
       title: "Low Stock",
@@ -253,7 +361,8 @@ export default function StoreManagerDashboardPage() {
       description: "5 or fewer items",
       icon: AlertTriangle,
       href: "/dashboard/store-manager/products",
-      color: "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
+      color:
+        "bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300",
     },
     {
       title: "Total Revenue",
@@ -261,7 +370,8 @@ export default function StoreManagerDashboardPage() {
       description: "Completed sales",
       icon: DollarSign,
       href: "/dashboard/store-manager/sales",
-      color: "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+      color:
+        "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
     },
   ];
 
@@ -297,6 +407,10 @@ export default function StoreManagerDashboardPage() {
       href: "/dashboard/store-manager/my-store",
     },
   ];
+
+  // =========================================
+  // Dashboard UI
+  // =========================================
 
   return (
     <div className="min-h-screen bg-muted/30">
@@ -424,6 +538,7 @@ export default function StoreManagerDashboardPage() {
             <h2 className="text-lg font-bold sm:text-xl">
               Store Statistics
             </h2>
+
             <p className="text-sm text-muted-foreground">
               Your store activity at a glance.
             </p>
@@ -472,6 +587,7 @@ export default function StoreManagerDashboardPage() {
             <h2 className="text-lg font-bold sm:text-xl">
               Store Management
             </h2>
+
             <p className="text-sm text-muted-foreground">
               Quickly access your store management tools.
             </p>
@@ -520,6 +636,7 @@ export default function StoreManagerDashboardPage() {
                 <CardTitle className="text-base sm:text-lg">
                   Order Management
                 </CardTitle>
+
                 <CardDescription className="mt-1">
                   Manage customer orders and delivery progress.
                 </CardDescription>
@@ -542,9 +659,11 @@ export default function StoreManagerDashboardPage() {
                   <Clock className="h-5 w-5" />
                   <span className="text-sm font-medium">Pending</span>
                 </div>
+
                 <p className="text-2xl font-bold">
                   {pendingOrders.length}
                 </p>
+
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   Review new customer orders.
                 </p>
@@ -555,9 +674,11 @@ export default function StoreManagerDashboardPage() {
                   <Package className="h-5 w-5" />
                   <span className="text-sm font-medium">Processing</span>
                 </div>
+
                 <p className="text-2xl font-bold">
                   {processingOrders.length}
                 </p>
+
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   Prepare products and arrange delivery.
                 </p>
@@ -568,9 +689,11 @@ export default function StoreManagerDashboardPage() {
                   <Truck className="h-5 w-5" />
                   <span className="text-sm font-medium">Delivered</span>
                 </div>
+
                 <p className="text-2xl font-bold">
                   {deliveredOrders.length}
                 </p>
+
                 <p className="mt-1 text-xs leading-5 text-muted-foreground">
                   Successfully completed orders.
                 </p>
@@ -587,6 +710,7 @@ export default function StoreManagerDashboardPage() {
                 <CardTitle className="text-base sm:text-lg">
                   Recent Orders
                 </CardTitle>
+
                 <CardDescription className="mt-1">
                   Latest orders received by your store.
                 </CardDescription>
@@ -611,7 +735,9 @@ export default function StoreManagerDashboardPage() {
               ) : orders.length === 0 ? (
                 <div className="px-4 py-10 text-center">
                   <ShoppingBag className="mx-auto h-9 w-9 text-muted-foreground/40" />
+
                   <p className="mt-3 font-medium">No orders yet</p>
+
                   <p className="mt-1 text-sm text-muted-foreground">
                     Customer orders will appear here.
                   </p>
@@ -665,6 +791,7 @@ export default function StoreManagerDashboardPage() {
                 <CardTitle className="text-base sm:text-lg">
                   My Store Information
                 </CardTitle>
+
                 <CardDescription className="mt-1">
                   Your assigned store details.
                 </CardDescription>
@@ -682,13 +809,14 @@ export default function StoreManagerDashboardPage() {
             <Separator />
 
             <CardContent className="grid grid-cols-1 gap-5 py-5 min-[420px]:grid-cols-2 sm:gap-6 sm:py-6 lg:grid-cols-3">
-
               <div className="flex min-w-0 items-start gap-3">
                 <StoreIcon className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+
                 <div className="min-w-0">
                   <p className="text-xs text-muted-foreground">
                     Assigned Store
                   </p>
+
                   <p className="mt-1 wrap-break-word text-sm font-medium">
                     {store?.name || "Not available"}
                   </p>
@@ -697,13 +825,19 @@ export default function StoreManagerDashboardPage() {
 
               <div className="flex min-w-0 items-start gap-3">
                 <Settings className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+
                 <div className="min-w-0">
                   <p className="text-xs text-muted-foreground">
                     Store Status
                   </p>
-                  <p className={`mt-1 text-sm font-medium ${
-                    store?.isActive ? "text-green-600" : "text-red-600"
-                  }`}>
+
+                  <p
+                    className={`mt-1 text-sm font-medium ${
+                      store?.isActive
+                        ? "text-green-600"
+                        : "text-red-600"
+                    }`}
+                  >
                     {store
                       ? store.isActive
                         ? "Active"
@@ -715,10 +849,12 @@ export default function StoreManagerDashboardPage() {
 
               <div className="flex min-w-0 items-start gap-3">
                 <MapPin className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+
                 <div className="min-w-0">
                   <p className="text-xs text-muted-foreground">
                     Store Address
                   </p>
+
                   <p className="mt-1 wrap-break-word text-sm font-medium">
                     {store
                       ? `${store.address.street}, ${store.address.city}, ${store.address.country}`
@@ -729,10 +865,12 @@ export default function StoreManagerDashboardPage() {
 
               <div className="flex min-w-0 items-start gap-3">
                 <Phone className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+
                 <div className="min-w-0">
                   <p className="text-xs text-muted-foreground">
                     Store Phone
                   </p>
+
                   <p className="mt-1 wrap-break-word text-sm font-medium">
                     {store?.phone || "Not available"}
                   </p>
@@ -741,10 +879,12 @@ export default function StoreManagerDashboardPage() {
 
               <div className="flex min-w-0 items-start gap-3">
                 <Package className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+
                 <div className="min-w-0">
                   <p className="text-xs text-muted-foreground">
                     Manager Name
                   </p>
+
                   <p className="mt-1 wrap-break-word text-sm font-medium">
                     {managerName}
                   </p>
@@ -753,10 +893,12 @@ export default function StoreManagerDashboardPage() {
 
               <div className="flex min-w-0 items-start gap-3">
                 <Phone className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+
                 <div className="min-w-0">
                   <p className="text-xs text-muted-foreground">
                     Email Address
                   </p>
+
                   <p className="mt-1 break-all text-sm font-medium">
                     {user?.email || "Not available"}
                   </p>
@@ -765,16 +907,17 @@ export default function StoreManagerDashboardPage() {
 
               <div className="flex min-w-0 items-start gap-3">
                 <BadgeCheck className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" />
+
                 <div className="min-w-0">
                   <p className="text-xs text-muted-foreground">
                     Account Role
                   </p>
+
                   <p className="mt-1 text-sm font-medium">
                     Store Manager
                   </p>
                 </div>
               </div>
-
             </CardContent>
           </Card>
         </section>
@@ -783,7 +926,6 @@ export default function StoreManagerDashboardPage() {
         <div className="border-t py-5 text-center text-xs text-muted-foreground">
           GreenBasket Store Management Dashboard
         </div>
-
       </div>
     </div>
   );
