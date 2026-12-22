@@ -1,3 +1,4 @@
+
 "use client";
 
 import {
@@ -22,6 +23,8 @@ const JwtContext = createContext<JwtContextType | undefined>(
   undefined
 );
 
+const API_URL = process.env.NEXT_PUBLIC_API_URL;
+
 export function JwtProvider({
   children,
 }: {
@@ -37,8 +40,6 @@ export function JwtProvider({
 
   const refreshAccessToken = useCallback(async () => {
     try {
-      const API_URL = process.env.NEXT_PUBLIC_API_URL;
-
       if (!API_URL) {
         throw new Error("API URL is not configured.");
       }
@@ -80,6 +81,11 @@ export function JwtProvider({
     let isActive = true;
 
     const initializeToken = async () => {
+      // Defer state updates until after the effect starts.
+      await Promise.resolve();
+
+      if (!isActive) return;
+
       setIsTokenLoading(true);
 
       if (!session?.user) {
@@ -89,8 +95,6 @@ export function JwtProvider({
       }
 
       try {
-        const API_URL = process.env.NEXT_PUBLIC_API_URL;
-
         if (!API_URL) {
           throw new Error("API URL is not configured.");
         }
@@ -141,7 +145,7 @@ export function JwtProvider({
     <JwtContext.Provider
       value={{
         accessToken,
-        isTokenLoading,
+        isTokenLoading: isPending || isTokenLoading,
         refreshAccessToken,
         clearAccessToken,
       }}

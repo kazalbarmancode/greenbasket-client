@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -106,7 +106,13 @@ const formatCurrency = (amount: number) =>
 const formatDate = (date: string) => {
   if (!date) return "N/A";
 
-  return new Date(date).toLocaleString("en-BD", {
+  const parsedDate = new Date(date);
+
+  if (Number.isNaN(parsedDate.getTime())) {
+    return "N/A";
+  }
+
+  return parsedDate.toLocaleString("en-BD", {
     day: "numeric",
     month: "long",
     year: "numeric",
@@ -116,16 +122,15 @@ const formatDate = (date: string) => {
 };
 
 const formatStatus = (status: string) =>
-  status
+  (status || "N/A")
     .replaceAll("_", " ")
     .replace(/\b\w/g, (char) => char.toUpperCase());
 
 export default function CustomerOrderDetailsPage() {
-  const params = useParams<{ orderId: string }>();
+  const params = useParams<{ id: string }>();
   const router = useRouter();
 
-  // Dynamic route folder is [orderId]
-  const orderId = params.orderId;
+  const orderId = params.id;
 
   const { accessToken, isTokenLoading } = useJwt();
 
@@ -136,10 +141,31 @@ export default function CustomerOrderDetailsPage() {
   const [error, setError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const fetchOrder = useCallback(
-    async (signal: AbortSignal) => {
-      if (!accessToken || !orderId) return;
+  // Fetch order details
+  useEffect(() => {
+    if (isTokenLoading) return;
 
+    if (!accessToken) {
+      router.replace(
+        `/signIn?callbackURL=${encodeURIComponent(
+          `/dashboard/customer/my-orders/${orderId}`
+        )}`
+      );
+      return;
+    }
+
+    if (!orderId) return;
+
+    const controller = new AbortController();
+
+    let timedOut = false;
+
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 15000);
+
+    const loadOrder = async () => {
       try {
         const response = await apiFetch(
           `/api/orders/my-orders/${encodeURIComponent(orderId)}`,
@@ -147,14 +173,18 @@ export default function CustomerOrderDetailsPage() {
             method: "GET",
             accessToken,
             cache: "no-store",
-            signal,
+            signal: controller.signal,
           }
         );
 
         const result = await response.json();
 
+        if (controller.signal.aborted) return;
+
         if (response.status === 401) {
-          toast.error("Your session has expired. Please login again.");
+          toast.error(
+            "Your session has expired. Please login again."
+          );
 
           router.replace(
             `/signIn?callbackURL=${encodeURIComponent(
@@ -167,7 +197,8 @@ export default function CustomerOrderDetailsPage() {
 
         if (response.status === 403) {
           throw new Error(
-            result.message || "You do not have permission to view this order."
+            result.message ||
+              "You do not have permission to view this order."
           );
         }
 
@@ -177,7 +208,7 @@ export default function CustomerOrderDetailsPage() {
           );
         }
 
-        if (!response.ok || !result.success) {
+        if (!response.ok || !result.success || !result.data) {
           throw new Error(
             result.message || "Failed to load order details."
           );
@@ -186,67 +217,48 @@ export default function CustomerOrderDetailsPage() {
         setOrder(result.data);
         setError("");
       } catch (err) {
-        if (
-          err instanceof Error &&
-          err.name === "AbortError"
-        ) {
+        if (controller.signal.aborted && !timedOut) {
           return;
         }
 
-        const message =
-          err instanceof Error
+        const message = timedOut
+          ? "Request timed out. Please check your connection and try again."
+          : err instanceof Error
             ? err.message
             : "Something went wrong.";
 
         setError(message);
+        setOrder(null);
+
         toast.error(message);
       } finally {
-        if (!signal.aborted) {
+        window.clearTimeout(timeoutId);
+
+        if (!controller.signal.aborted || timedOut) {
           setLoading(false);
         }
       }
-    },
-    [accessToken, orderId, router]
-  );
+    };
 
-// Fetch Order Details
-useEffect(() => {
-  if (isTokenLoading) return;
+    void loadOrder();
 
-  if (!accessToken) {
-    router.replace(
-      `/signIn?callbackURL=${encodeURIComponent(
-        `/dashboard/customer/my-orders/${orderId}`
-      )}`
-    );
-    return;
-  }
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [
+    accessToken,
+    isTokenLoading,
+    orderId,
+    refreshKey,
+    router,
+  ]);
 
-  if (!orderId) return;
-
-  const controller = new AbortController();
-
-  Promise.resolve().then(() => {
-    if (!controller.signal.aborted) {
-      void fetchOrder(controller.signal);
-    }
-  });
-
-  return () => {
-    controller.abort();
-  };
-}, [
-  accessToken,
-  isTokenLoading,
-  orderId,
-  refreshKey,
-  fetchOrder,
-  router,
-]);
   // Retry
   const handleRetry = () => {
-    setLoading(true);
+    setOrder(null);
     setError("");
+    setLoading(true);
     setRefreshKey((previous) => previous + 1);
   };
 
@@ -255,8 +267,13 @@ useEffect(() => {
     return (
       <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3">
         <Loader2 className="h-10 w-10 animate-spin text-green-600" />
+
         <p className="text-sm font-medium text-gray-500">
           Loading order details...
+        </p>
+
+        <p className="text-xs text-gray-400">
+          Please wait while we fetch your order.
         </p>
       </div>
     );
@@ -274,7 +291,7 @@ useEffect(() => {
           Unable to Load Order
         </h2>
 
-        <p className="mt-2 text-sm text-gray-500">
+        <p className="mt-2 text-sm leading-6 text-gray-500">
           {error || "Order details could not be found."}
         </p>
 
@@ -309,7 +326,6 @@ useEffect(() => {
 
   return (
     <div className="mx-auto w-full max-w-7xl space-y-6 p-4 md:p-6">
-
       {/* Back Button */}
       <Link
         href="/dashboard/customer/my-orders"
@@ -362,6 +378,7 @@ useEffect(() => {
       {isCancelled && (
         <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-red-700">
           <XCircle size={22} className="mt-0.5 shrink-0" />
+
           <div>
             <p className="font-semibold">Order Cancelled</p>
             <p className="mt-1 text-sm">
@@ -383,6 +400,7 @@ useEffect(() => {
               <h2 className="font-bold text-gray-900">
                 Order Tracking
               </h2>
+
               <p className="text-sm text-gray-500">
                 Follow your order progress.
               </p>
@@ -394,13 +412,16 @@ useEffect(() => {
               const Icon = step.icon;
 
               const completed =
-                currentStatusIndex >= index;
+                currentStatusIndex >= index &&
+                currentStatusIndex !== -1;
 
-              const active =
-                currentStatusIndex === index;
+              const active = currentStatusIndex === index;
 
               return (
-                <div key={step.status} className="relative flex gap-4">
+                <div
+                  key={step.status}
+                  className="relative flex gap-4"
+                >
                   {index !== ORDER_STEPS.length - 1 && (
                     <div
                       className={`absolute left-5 top-11 h-[calc(100%+8px)] w-0.5 ${
@@ -453,13 +474,12 @@ useEffect(() => {
 
       {/* Main Content */}
       <div className="grid gap-6 lg:grid-cols-3">
-
         {/* Products */}
         <div className="space-y-6 lg:col-span-2">
-
           <section className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
             <div className="flex items-center gap-3 border-b border-gray-100 p-5">
               <ShoppingBag className="text-green-600" size={21} />
+
               <h2 className="font-bold text-gray-900">
                 Ordered Products ({order.items?.length || 0})
               </h2>
@@ -475,16 +495,13 @@ useEffect(() => {
                     {item.productImage ? (
                       <Image
                         src={item.productImage}
-                        alt={item.productName}
+                        alt={item.productName || "Product"}
                         fill
                         unoptimized
                         className="object-contain p-2"
                       />
                     ) : (
-                      <Package
-                        size={30}
-                        className="text-gray-300"
-                      />
+                      <Package size={30} className="text-gray-300" />
                     )}
                   </div>
 
@@ -533,6 +550,7 @@ useEffect(() => {
             <div className="space-y-4">
               <div className="flex items-start gap-3">
                 <User size={18} className="mt-0.5 text-gray-400" />
+
                 <div>
                   <p className="text-xs text-gray-500">Full Name</p>
                   <p className="mt-1 text-sm font-semibold text-gray-900">
@@ -543,6 +561,7 @@ useEffect(() => {
 
               <div className="flex items-start gap-3">
                 <Phone size={18} className="mt-0.5 text-gray-400" />
+
                 <div>
                   <p className="text-xs text-gray-500">Phone Number</p>
                   <p className="mt-1 text-sm font-semibold text-gray-900">
@@ -553,11 +572,14 @@ useEffect(() => {
 
               <div className="flex items-start gap-3">
                 <MapPin size={18} className="mt-0.5 text-gray-400" />
+
                 <div>
-                  <p className="text-xs text-gray-500">Delivery Address</p>
+                  <p className="text-xs text-gray-500">
+                    Delivery Address
+                  </p>
+
                   <p className="mt-1 text-sm font-semibold leading-6 text-gray-900">
-                    {order.shippingAddress?.address || "N/A"},
-                    {" "}
+                    {order.shippingAddress?.address || "N/A"},{" "}
                     {order.shippingAddress?.city || ""}
                     {order.shippingAddress?.postalCode &&
                       ` - ${order.shippingAddress.postalCode}`}
@@ -570,10 +592,10 @@ useEffect(() => {
 
         {/* Payment Summary */}
         <aside className="space-y-6">
-
           <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="mb-5 flex items-center gap-3">
               <Receipt className="text-green-600" size={21} />
+
               <h2 className="font-bold text-gray-900">
                 Order Summary
               </h2>
@@ -582,6 +604,7 @@ useEffect(() => {
             <div className="space-y-4 text-sm">
               <div className="flex justify-between gap-3 text-gray-600">
                 <span>Subtotal</span>
+
                 <span className="font-medium text-gray-900">
                   {formatCurrency(order.subtotal)}
                 </span>
@@ -589,6 +612,7 @@ useEffect(() => {
 
               <div className="flex justify-between gap-3 text-gray-600">
                 <span>Discount</span>
+
                 <span className="font-medium text-green-600">
                   -{formatCurrency(order.discount)}
                 </span>
@@ -596,6 +620,7 @@ useEffect(() => {
 
               <div className="flex justify-between gap-3 text-gray-600">
                 <span>Delivery Charge</span>
+
                 <span className="font-medium text-gray-900">
                   {formatCurrency(order.deliveryCharge)}
                 </span>
@@ -606,6 +631,7 @@ useEffect(() => {
                   <span className="font-bold text-gray-900">
                     Total Amount
                   </span>
+
                   <span className="text-lg font-bold text-green-700">
                     {formatCurrency(order.totalAmount)}
                   </span>
@@ -618,6 +644,7 @@ useEffect(() => {
           <section className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
             <div className="mb-5 flex items-center gap-3">
               <CreditCard className="text-green-600" size={21} />
+
               <h2 className="font-bold text-gray-900">
                 Payment Information
               </h2>

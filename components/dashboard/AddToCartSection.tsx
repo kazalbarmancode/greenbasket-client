@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState } from "react";
@@ -6,6 +7,7 @@ import {
   Plus,
   ShoppingCart,
   Loader2,
+  PackageX,
 } from "lucide-react";
 
 import { useRouter } from "next/navigation";
@@ -26,6 +28,16 @@ export default function AddToCartSection({ product }: Props) {
 
   const router = useRouter();
 
+  const availableStock = Math.max(
+    0,
+    Number(product.stock) || 0
+  );
+
+  const isAvailable =
+    product.isActive !== false &&
+    product.availability === true &&
+    availableStock > 0;
+
   const hasDiscount =
     product.discountPrice !== null &&
     product.discountPrice !== undefined &&
@@ -41,8 +53,19 @@ export default function AddToCartSection({ product }: Props) {
     ? (product.price - unitPrice) * quantity
     : 0;
 
-  // Add product to cart
   const handleAddToCart = async () => {
+    if (!isAvailable) {
+      setError(true);
+      setMessage("Sorry, this product is currently out of stock.");
+      return;
+    }
+
+    if (quantity > availableStock) {
+      setError(true);
+      setMessage(`Only ${availableStock} items are available.`);
+      return;
+    }
+
     if (!API_URL) {
       setError(true);
       setMessage("API URL is not configured.");
@@ -68,7 +91,6 @@ export default function AddToCartSection({ product }: Props) {
 
       const result = await response.json();
 
-      // Redirect to login if unauthorized
       if (response.status === 401) {
         const callbackURL = `/shop/${product.slug}`;
 
@@ -85,10 +107,8 @@ export default function AddToCartSection({ product }: Props) {
         );
       }
 
-      // Notify Navbar to update cart count
       window.dispatchEvent(new Event("cart-updated"));
 
-      // Redirect to Cart Page after successful addition
       router.push(CART_URL);
       router.refresh();
     } catch (err) {
@@ -106,6 +126,22 @@ export default function AddToCartSection({ product }: Props) {
 
   return (
     <div className="mt-8 space-y-5">
+      {/* Stock Status */}
+      {!isAvailable && (
+        <div className="flex items-center gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
+          <PackageX className="h-6 w-6 shrink-0 text-red-500" />
+
+          <div>
+            <p className="font-semibold text-red-700">
+              Out of Stock
+            </p>
+            <p className="text-sm text-red-600">
+              This product is currently unavailable.
+              Please check again later.
+            </p>
+          </div>
+        </div>
+      )}
 
       {/* Quantity Selector */}
       <div>
@@ -115,15 +151,15 @@ export default function AddToCartSection({ product }: Props) {
 
         <div className="flex items-center gap-4">
           <div className="flex items-center overflow-hidden rounded-xl border border-slate-200">
-
             <button
               type="button"
               onClick={() => {
                 setQuantity((prev) => Math.max(1, prev - 1));
                 setMessage("");
               }}
-              disabled={quantity <= 1 || loading}
-              className="p-3 hover:bg-slate-100 disabled:opacity-40"
+              disabled={quantity <= 1 || loading || !isAvailable}
+              className="p-3 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+              aria-label="Decrease quantity"
             >
               <Minus size={17} />
             </button>
@@ -136,27 +172,34 @@ export default function AddToCartSection({ product }: Props) {
               type="button"
               onClick={() => {
                 setQuantity((prev) =>
-                  Math.min(product.stock, prev + 1)
+                  Math.min(availableStock, prev + 1)
                 );
                 setMessage("");
               }}
-              disabled={quantity >= product.stock || loading}
-              className="p-3 hover:bg-slate-100 disabled:opacity-40"
+              disabled={
+                quantity >= availableStock ||
+                loading ||
+                !isAvailable
+              }
+              className="p-3 transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+              aria-label="Increase quantity"
             >
               <Plus size={17} />
             </button>
-
           </div>
 
           <span className="text-sm text-slate-500">
             {product.unit}
+          </span>
+
+          <span className="text-xs font-medium text-slate-500">
+            {availableStock} available
           </span>
         </div>
       </div>
 
       {/* Price Summary */}
       <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5">
-
         <div className="flex justify-between text-sm text-slate-600">
           <span>Price per unit</span>
           <span>৳{unitPrice.toFixed(2)}</span>
@@ -189,21 +232,22 @@ export default function AddToCartSection({ product }: Props) {
         </div>
       </div>
 
-      {/* Add to Cart Button */}
+      {/* Add to Cart */}
       <button
         type="button"
         onClick={handleAddToCart}
-        disabled={
-          !product.availability ||
-          product.stock <= 0 ||
-          loading
-        }
-        className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-4 font-semibold text-white transition-all hover:bg-emerald-700 hover:shadow-lg disabled:cursor-not-allowed disabled:bg-slate-300"
+        disabled={!isAvailable || loading}
+        className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-4 font-semibold text-white transition-all hover:bg-emerald-700 hover:shadow-lg disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none"
       >
         {loading ? (
           <>
             <Loader2 size={19} className="animate-spin" />
             Adding...
+          </>
+        ) : !isAvailable ? (
+          <>
+            <PackageX size={19} />
+            Out of Stock
           </>
         ) : (
           <>
@@ -213,9 +257,10 @@ export default function AddToCartSection({ product }: Props) {
         )}
       </button>
 
-      {/* Error Message */}
+      {/* Message */}
       {message && (
         <p
+          role="alert"
           className={`text-center text-sm font-medium ${
             error ? "text-red-600" : "text-emerald-600"
           }`}
@@ -223,9 +268,6 @@ export default function AddToCartSection({ product }: Props) {
           {message}
         </p>
       )}
-
     </div>
   );
 }
-
-

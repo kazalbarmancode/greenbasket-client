@@ -21,18 +21,24 @@ import {
   Package,
   Truck,
   CreditCard,
+  AlertCircle,
+  PackageX,
 } from "lucide-react";
 
 const DELIVERY_CHARGE = 60;
 
+const CART_URL = "/dashboard/customer/cart";
+const CHECKOUT_URL = "/dashboard/customer/checkout";
+const LOGIN_URL = "/signIn";
+
 interface CartItem {
   productId: string;
   name: string;
-  slug: string;
-  image: string;
-  unit: string;
+  slug?: string;
+  image?: string;
+  unit?: string;
   price: number;
-  discountPrice: number;
+  discountPrice: number | null;
   stock: number;
   quantity: number;
   itemSubtotal: number;
@@ -64,6 +70,38 @@ interface ShippingAddress {
 
 type PaymentMethod = "cod" | "stripe";
 
+function formatPrice(amount: number) {
+  return `৳${Number(amount || 0).toFixed(2)}`;
+}
+
+function getLoginUrl() {
+  return `${LOGIN_URL}?callbackURL=${encodeURIComponent(CHECKOUT_URL)}`;
+}
+
+function normalizeCart(data: CartData): CartData {
+  return {
+    ...data,
+    items: data.items.map((item) => ({
+      ...item,
+      price: Number(item.price) || 0,
+      discountPrice:
+        item.discountPrice == null
+          ? null
+          : Number(item.discountPrice),
+      quantity: Number(item.quantity) || 0,
+      stock: Math.max(0, Number(item.stock) || 0),
+      itemSubtotal: Number(item.itemSubtotal) || 0,
+      itemDiscount: Number(item.itemDiscount) || 0,
+      itemTotal: Number(item.itemTotal) || 0,
+      availability: item.availability === true,
+    })),
+    totalItems: Number(data.totalItems) || 0,
+    subtotal: Number(data.subtotal) || 0,
+    totalDiscount: Number(data.totalDiscount) || 0,
+    totalAmount: Number(data.totalAmount) || 0,
+  };
+}
+
 export default function CheckoutPage() {
   const router = useRouter();
 
@@ -91,14 +129,12 @@ export default function CheckoutPage() {
       postalCode: "",
     });
 
-  // Fetch Cart
+  // Fetch cart with token refresh support
   useEffect(() => {
     if (isTokenLoading) return;
 
     if (!accessToken) {
-      router.replace(
-        `/signIn?callbackURL=${encodeURIComponent("/checkout")}`
-      );
+      router.replace(getLoginUrl());
       return;
     }
 
@@ -106,29 +142,32 @@ export default function CheckoutPage() {
 
     const fetchCart = async () => {
       try {
+        setError("");
+
+        let token = accessToken;
+
         let response = await apiFetch("/api/cart", {
           method: "GET",
-          accessToken,
+          accessToken: token,
           cache: "no-store",
           signal: controller.signal,
         });
 
         let result = await response.json();
 
-        // Retry once if token expired
         if (response.status === 401) {
           const newToken = await refreshAccessToken();
 
           if (!newToken) {
-            router.replace(
-              `/signIn?callbackURL=${encodeURIComponent("/checkout")}`
-            );
+            router.replace(getLoginUrl());
             return;
           }
 
+          token = newToken;
+
           response = await apiFetch("/api/cart", {
             method: "GET",
-            accessToken: newToken,
+            accessToken: token,
             cache: "no-store",
             signal: controller.signal,
           });
@@ -137,25 +176,29 @@ export default function CheckoutPage() {
         }
 
         if (response.status === 401) {
-          router.replace(
-            `/signIn?callbackURL=${encodeURIComponent("/checkout")}`
-          );
+          router.replace(getLoginUrl());
           return;
         }
 
         if (!response.ok || !result.success) {
-          throw new Error(result.message || "Failed to load cart.");
+          throw new Error(
+            result.message || "Failed to load cart."
+          );
         }
 
-        if (!result.data?.items?.length) {
-          router.replace("/cart");
+        const cartData = result.data as CartData;
+
+        if (!cartData?.items?.length) {
+          router.replace(CART_URL);
           return;
         }
 
-        setCart(result.data);
-        setError("");
+        setCart(normalizeCart(cartData));
       } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") {
+        if (
+          err instanceof Error &&
+          err.name === "AbortError"
+        ) {
           return;
         }
 
@@ -173,11 +216,7 @@ export default function CheckoutPage() {
       }
     };
 
-    Promise.resolve().then(() => {
-      if (!controller.signal.aborted) {
-        void fetchCart();
-      }
-    });
+    void fetchCart();
 
     return () => controller.abort();
   }, [
@@ -187,7 +226,22 @@ export default function CheckoutPage() {
     router,
   ]);
 
-  // Shipping Input Handler
+  // Check stock availability
+  const unavailableItems =
+    cart?.items.filter(
+      (item) =>
+        item.availability !== true ||
+        item.stock <= 0 ||
+        item.quantity > item.stock
+    ) || [];
+
+  const canPlaceOrder =
+    !!cart &&
+    cart.items.length > 0 &&
+    unavailableItems.length === 0 &&
+    !placingOrder;
+
+  // Shipping input handler
   const handleChange = (
     field: keyof ShippingAddress,
     value: string
@@ -198,21 +252,37 @@ export default function CheckoutPage() {
     }));
   };
 
-  // Place Order / Stripe Checkout
+  // Place order / Stripe checkout
   const handlePlaceOrder = async (
     event: React.FormEvent<HTMLFormElement>
   ) => {
     event.preventDefault();
 
-    if (!cart) {
+    if (!cart || cart.items.length === 0) {
       toast.error("Your cart is empty.");
+      router.push(CART_URL);
+      return;
+    }
+
+    if (unavailableItems.length > 0) {
+      toast.error(
+        "Please update your cart according to available stock."
+      );
       return;
     }
 
     if (!accessToken) {
-      router.push(
-        `/signIn?callbackURL=${encodeURIComponent("/checkout")}`
-      );
+      router.push(getLoginUrl());
+      return;
+    }
+
+    if (
+      !shippingAddress.fullName.trim() ||
+      !shippingAddress.phone.trim() ||
+      !shippingAddress.address.trim() ||
+      !shippingAddress.city.trim()
+    ) {
+      toast.error("Please complete all required delivery fields.");
       return;
     }
 
@@ -229,7 +299,13 @@ export default function CheckoutPage() {
           },
           body: JSON.stringify({
             paymentMethod,
-            shippingAddress,
+            shippingAddress: {
+              fullName: shippingAddress.fullName.trim(),
+              phone: shippingAddress.phone.trim(),
+              address: shippingAddress.address.trim(),
+              city: shippingAddress.city.trim(),
+              postalCode: shippingAddress.postalCode.trim(),
+            },
           }),
         });
       };
@@ -242,9 +318,7 @@ export default function CheckoutPage() {
         const newToken = await refreshAccessToken();
 
         if (!newToken) {
-          router.push(
-            `/signIn?callbackURL=${encodeURIComponent("/checkout")}`
-          );
+          router.push(getLoginUrl());
           return;
         }
 
@@ -253,9 +327,7 @@ export default function CheckoutPage() {
       }
 
       if (response.status === 401) {
-        router.push(
-          `/signIn?callbackURL=${encodeURIComponent("/checkout")}`
-        );
+        router.push(getLoginUrl());
         return;
       }
 
@@ -265,7 +337,7 @@ export default function CheckoutPage() {
         );
       }
 
-      // Stripe Online Payment
+      // Stripe online payment
       if (paymentMethod === "stripe") {
         const checkoutUrl = result.data?.checkoutUrl;
 
@@ -294,7 +366,9 @@ export default function CheckoutPage() {
 
       window.dispatchEvent(new Event("cart-updated"));
 
-      toast.success("Your order has been placed successfully!");
+      toast.success(
+        "Your order has been placed successfully!"
+      );
     } catch (err) {
       const message =
         err instanceof Error
@@ -308,22 +382,28 @@ export default function CheckoutPage() {
     }
   };
 
-  // Loading Screen
+  // Loading screen
   if (loading || isTokenLoading) {
     return (
-      <div className="flex min-h-[60vh] items-center justify-center">
-        <Loader2
-          className="animate-spin text-emerald-600"
-          size={35}
-        />
-      </div>
+      <main className="flex min-h-[65vh] items-center justify-center bg-slate-50">
+        <div className="flex flex-col items-center gap-3">
+          <Loader2
+            className="animate-spin text-emerald-600"
+            size={38}
+          />
+          <p className="text-sm font-medium text-slate-500">
+            Preparing your checkout...
+          </p>
+        </div>
+      </main>
     );
   }
 
-  // COD Order Success Screen
+  // COD success screen
   if (createdOrders.length > 0) {
     const totalCOD = createdOrders.reduce(
-      (sum, order) => sum + order.totalAmount,
+      (sum, order) =>
+        sum + Number(order.totalAmount || 0),
       0
     );
 
@@ -361,7 +441,7 @@ export default function CheckoutPage() {
                 </span>
 
                 <span className="font-bold text-slate-900">
-                  ৳{order.totalAmount.toFixed(2)}
+                  {formatPrice(order.totalAmount)}
                 </span>
               </div>
             ))}
@@ -370,7 +450,7 @@ export default function CheckoutPage() {
               <span>Total COD Amount</span>
 
               <span className="text-emerald-600">
-                ৳{totalCOD.toFixed(2)}
+                {formatPrice(totalCOD)}
               </span>
             </div>
 
@@ -400,40 +480,54 @@ export default function CheckoutPage() {
     );
   }
 
-  // Empty Cart / Error Screen
+  // Cart loading error
   if (!cart) {
     return (
-      <div className="mx-auto max-w-5xl px-4 py-20 text-center">
-        <p className="text-red-600">
-          {error || "Unable to load your cart."}
-        </p>
+      <main className="mx-auto flex min-h-[60vh] max-w-3xl items-center justify-center px-4">
+        <div className="w-full rounded-2xl border border-red-100 bg-white p-8 text-center shadow-sm">
+          <AlertCircle
+            size={42}
+            className="mx-auto text-red-500"
+          />
 
-        <Link
-          href="/cart"
-          className="mt-5 inline-block font-semibold text-emerald-600"
-        >
-          Back to Cart
-        </Link>
-      </div>
+          <h2 className="mt-4 text-xl font-bold text-slate-900">
+            Unable to load checkout
+          </h2>
+
+          <p className="mt-2 text-sm text-red-600">
+            {error || "Unable to load your cart."}
+          </p>
+
+          <Link
+            href={CART_URL}
+            className="mt-6 inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-3 font-semibold text-white"
+          >
+            <ArrowLeft size={18} />
+            Back to Cart
+          </Link>
+        </div>
+      </main>
     );
   }
 
   const estimatedTotal =
-    cart.subtotal - cart.totalDiscount + DELIVERY_CHARGE;
+    cart.subtotal -
+    cart.totalDiscount +
+    DELIVERY_CHARGE;
 
   return (
     <main className="min-h-screen bg-slate-50 py-10">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* Back to Cart */}
         <Link
-          href="/cart"
-          className="mb-7 inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-emerald-600"
+          href={CART_URL}
+          className="mb-7 inline-flex items-center gap-2 text-sm font-medium text-slate-600 transition hover:text-emerald-600"
         >
           <ArrowLeft size={17} />
           Back to Cart
         </Link>
 
-        {/* Page Heading */}
+        {/* Heading */}
         <div className="mb-8">
           <h1 className="text-3xl font-extrabold text-slate-900">
             Checkout
@@ -451,13 +545,42 @@ export default function CheckoutPage() {
           </div>
         )}
 
+        {/* Stock warning */}
+        {unavailableItems.length > 0 && (
+          <div className="mb-6 flex gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+            <PackageX
+              size={22}
+              className="shrink-0 text-amber-600"
+            />
+
+            <div>
+              <h3 className="font-bold text-amber-900">
+                Stock availability issue
+              </h3>
+
+              <p className="mt-1 text-sm text-amber-800">
+                কিছু product-এর quantity available stock-এর
+                চেয়ে বেশি অথবা product out of stock।
+                Order করার আগে Cart ঠিক করুন।
+              </p>
+
+              <Link
+                href={CART_URL}
+                className="mt-2 inline-block text-sm font-bold text-amber-900 underline"
+              >
+                Update Cart
+              </Link>
+            </div>
+          </div>
+        )}
+
         <form
           onSubmit={handlePlaceOrder}
           className="grid gap-8 lg:grid-cols-[1fr_390px]"
         >
-          {/* Left Column */}
+          {/* Left column */}
           <div className="space-y-7">
-            {/* Shipping Information */}
+            {/* Shipping information */}
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
               <div className="mb-6 flex items-center gap-3">
                 <div className="rounded-xl bg-emerald-50 p-3">
@@ -479,7 +602,7 @@ export default function CheckoutPage() {
               </div>
 
               <div className="grid gap-5 sm:grid-cols-2">
-                {/* Full Name */}
+                {/* Full name */}
                 <div className="sm:col-span-2">
                   <label
                     htmlFor="fullName"
@@ -498,6 +621,7 @@ export default function CheckoutPage() {
                       id="fullName"
                       type="text"
                       required
+                      maxLength={100}
                       value={shippingAddress.fullName}
                       onChange={(e) =>
                         handleChange("fullName", e.target.value)
@@ -527,6 +651,7 @@ export default function CheckoutPage() {
                       id="phone"
                       type="tel"
                       required
+                      maxLength={20}
                       value={shippingAddress.phone}
                       onChange={(e) =>
                         handleChange("phone", e.target.value)
@@ -550,6 +675,7 @@ export default function CheckoutPage() {
                     id="address"
                     required
                     rows={3}
+                    maxLength={500}
                     value={shippingAddress.address}
                     onChange={(e) =>
                       handleChange("address", e.target.value)
@@ -572,6 +698,7 @@ export default function CheckoutPage() {
                     id="city"
                     type="text"
                     required
+                    maxLength={100}
                     value={shippingAddress.city}
                     onChange={(e) =>
                       handleChange("city", e.target.value)
@@ -581,7 +708,7 @@ export default function CheckoutPage() {
                   />
                 </div>
 
-                {/* Postal Code */}
+                {/* Postal code */}
                 <div>
                   <label
                     htmlFor="postalCode"
@@ -593,6 +720,7 @@ export default function CheckoutPage() {
                   <input
                     id="postalCode"
                     type="text"
+                    maxLength={20}
                     value={shippingAddress.postalCode}
                     onChange={(e) =>
                       handleChange("postalCode", e.target.value)
@@ -604,7 +732,7 @@ export default function CheckoutPage() {
               </div>
             </section>
 
-            {/* Payment Method */}
+            {/* Payment method */}
             <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
               <h2 className="text-xl font-bold text-slate-900">
                 Payment Method
@@ -615,7 +743,7 @@ export default function CheckoutPage() {
               </p>
 
               <div className="mt-5 space-y-4">
-                {/* Cash on Delivery */}
+                {/* COD */}
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("cod")}
@@ -651,7 +779,7 @@ export default function CheckoutPage() {
                   )}
                 </button>
 
-                {/* Stripe Online Payment */}
+                {/* Stripe */}
                 <button
                   type="button"
                   onClick={() => setPaymentMethod("stripe")}
@@ -694,7 +822,7 @@ export default function CheckoutPage() {
             </section>
           </div>
 
-          {/* Right Column - Order Summary */}
+          {/* Right column */}
           <aside className="h-fit rounded-2xl border border-slate-200 bg-white p-6 shadow-sm lg:sticky lg:top-24">
             <div className="flex items-center gap-2">
               <Package
@@ -711,80 +839,106 @@ export default function CheckoutPage() {
               {cart.totalItems} item(s) in your cart
             </p>
 
-            {/* Cart Items */}
+            {/* Cart items */}
             <div className="mt-6 max-h-72 space-y-4 overflow-y-auto">
-              {cart.items.map((item) => (
-                <div
-                  key={item.productId}
-                  className="flex items-center gap-3"
-                >
-                  <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-100">
-                    <Image
-                      src={item.image}
-                      alt={item.name}
-                      fill
-                      sizes="64px"
-                      className="object-cover"
-                      unoptimized
-                    />
+              {cart.items.map((item) => {
+                const unitPrice =
+                  item.discountPrice != null &&
+                  item.discountPrice < item.price
+                    ? item.discountPrice
+                    : item.price;
+
+                const isUnavailable =
+                  item.availability !== true ||
+                  item.stock <= 0 ||
+                  item.quantity > item.stock;
+
+                return (
+                  <div
+                    key={item.productId}
+                    className="flex items-center gap-3"
+                  >
+                    <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-100">
+                      {item.image ? (
+                        <Image
+                          src={item.image}
+                          alt={item.name}
+                          fill
+                          sizes="64px"
+                          className="object-cover"
+                          unoptimized
+                        />
+                      ) : (
+                        <div className="flex h-full items-center justify-center">
+                          <ShoppingBag className="text-slate-300" />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <p className="line-clamp-1 text-sm font-semibold text-slate-800">
+                        {item.name}
+                      </p>
+
+                      <p className="mt-1 text-xs text-slate-500">
+                        Qty: {item.quantity} × {formatPrice(unitPrice)}
+                      </p>
+
+                      {isUnavailable && (
+                        <p className="mt-1 text-xs font-semibold text-red-600">
+                          Stock unavailable
+                        </p>
+                      )}
+                    </div>
+
+                    <span className="text-sm font-bold text-slate-800">
+                      {formatPrice(item.itemTotal)}
+                    </span>
                   </div>
-
-                  <div className="min-w-0 flex-1">
-                    <p className="line-clamp-1 text-sm font-semibold text-slate-800">
-                      {item.name}
-                    </p>
-
-                    <p className="mt-1 text-xs text-slate-500">
-                      Qty: {item.quantity} × ৳
-                      {item.discountPrice.toFixed(2)}
-                    </p>
-                  </div>
-
-                  <span className="text-sm font-bold text-slate-800">
-                    ৳{item.itemTotal.toFixed(2)}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
-            {/* Price Summary */}
+            {/* Price summary */}
             <div className="mt-6 space-y-4 border-t border-slate-200 pt-5 text-sm">
               <div className="flex justify-between text-slate-600">
                 <span>Subtotal</span>
-                <span>৳{cart.subtotal.toFixed(2)}</span>
+                <span>{formatPrice(cart.subtotal)}</span>
               </div>
 
               <div className="flex justify-between text-emerald-600">
                 <span>Discount</span>
                 <span>
-                  -৳{cart.totalDiscount.toFixed(2)}
+                  -{formatPrice(cart.totalDiscount)}
                 </span>
               </div>
 
               <div className="flex justify-between text-slate-600">
                 <span>Estimated Delivery</span>
-                <span>৳{DELIVERY_CHARGE.toFixed(2)} / store</span>
+                <span>
+                  {formatPrice(DELIVERY_CHARGE)} / store
+                </span>
               </div>
 
               <div className="flex justify-between border-t border-slate-200 pt-4 text-lg font-extrabold text-slate-900">
                 <span>Estimated Total</span>
 
                 <span className="text-emerald-600">
-                  ৳{estimatedTotal.toFixed(2)}
+                  {formatPrice(estimatedTotal)}
                 </span>
               </div>
 
               <p className="text-xs text-slate-500">
-                Delivery is charged per store. The final amount is
-                calculated by the server when you place your order.
+                Delivery is charged per store. The final amount
+                is calculated by the server when you place your order.
               </p>
             </div>
 
-            {/* Submit Button */}
+            {/* Submit */}
             <button
               type="submit"
-              disabled={placingOrder}
-              className="mt-7 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-4 font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={!canPlaceOrder}
+              className="mt-7 flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-4 font-bold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               {placingOrder ? (
                 <>
@@ -808,6 +962,12 @@ export default function CheckoutPage() {
                 </>
               )}
             </button>
+
+            {!canPlaceOrder && unavailableItems.length > 0 && (
+              <p className="mt-3 text-center text-xs text-red-600">
+                Please update unavailable products in your cart.
+              </p>
+            )}
 
             <p className="mt-4 text-center text-xs text-slate-400">
               Your order will be processed securely.
