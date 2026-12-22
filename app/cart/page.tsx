@@ -17,6 +17,7 @@ import {
   ArrowRight,
 } from "lucide-react"
 import toast from "react-hot-toast"
+import { useRouter } from "next/navigation"
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL
 const CHECKOUT_URL = "/dashboard/customer/checkout"
@@ -186,7 +187,7 @@ export default function CustomerCartPage() {
     totalAmount: 0,
     totalItems: 0,
   })
-
+const router = useRouter();
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [updatingProduct, setUpdatingProduct] = useState<string | null>(null)
@@ -657,19 +658,15 @@ export default function CustomerCartPage() {
                 </div>
               </div>
             </div>
-
-            <button
-              type="button"
-              disabled={!canCheckout}
-              onClick={() => {
-                window.location.href = CHECKOUT_URL
-              }}
-              className="mt-7 flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 px-5 py-3.5 font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-gray-300"
-            >
-              Proceed to Checkout
-              <ArrowRight className="h-5 w-5" />
-            </button>
-
+<button
+  type="button"
+  disabled={!canCheckout}
+  onClick={() => router.push(CHECKOUT_URL)}
+  className="mt-7 flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 px-5 py-3.5 font-semibold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:bg-gray-300"
+>
+  Proceed to Checkout
+  <ArrowRight className="h-5 w-5" />
+</button>
             {!canCheckout && (
               <p className="mt-3 text-center text-xs text-red-600">
                 Remove unavailable products or correct their quantities before
