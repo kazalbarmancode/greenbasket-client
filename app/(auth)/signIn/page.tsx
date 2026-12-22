@@ -1,57 +1,55 @@
+"use client"
 
-"use client";
-
-import { useState, type FormEvent } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { authClient } from "@/lib/auth-client";
-import { Eye, EyeOff } from "lucide-react";
+import { useState, type FormEvent } from "react"
+import Link from "next/link"
+import { useRouter } from "next/navigation"
+import { authClient } from "@/lib/auth-client"
+import { Eye, EyeOff } from "lucide-react"
 
 export default function SignInPage() {
-  const router = useRouter();
+  const router = useRouter()
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
 
   const handleSignIn = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setError("");
+    e.preventDefault()
+    setError("")
 
-    const formData = new FormData(e.currentTarget);
+    const formData = new FormData(e.currentTarget)
 
-    const email = String(formData.get("email")).trim();
-    const password = String(formData.get("password"));
+    const email = String(formData.get("email")).trim()
+    const password = String(formData.get("password"))
 
     try {
-      setLoading(true);
+      setLoading(true)
 
       const { error } = await authClient.signIn.email({
         email,
         password,
-      });
+      })
 
       if (error) {
-        setError(error.message || "Invalid email or password.");
-        return;
+        setError(error.message || "Invalid email or password.")
+        return
       }
 
-      router.replace("/");
-      router.refresh();
+      router.replace("/")
+      router.refresh()
     } catch {
-      setError("Unable to connect. Please try again.");
+      setError("Unable to connect. Please try again.")
     } finally {
-      setLoading(false);
+      setLoading(false)
     }
-  };
+  }
 
   const inputClass =
-    "w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-green-600 focus:ring-2 focus:ring-green-100";
+    "w-full rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm outline-none transition focus:border-green-600 focus:ring-2 focus:ring-green-100"
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#F5F9F3] px-4 py-10">
       <div className="w-full max-w-md rounded-2xl border border-green-100 bg-white p-6 shadow-xl shadow-green-900/5 sm:p-8">
-
         {/* Header */}
         <div className="mb-8 text-center">
           <Link href="/" className="text-3xl font-extrabold text-green-700">
@@ -69,7 +67,6 @@ export default function SignInPage() {
 
         {/* Form */}
         <form onSubmit={handleSignIn} className="space-y-5">
-
           {/* Email */}
           <div>
             <label className="mb-2 block text-sm font-semibold text-gray-700">
@@ -92,13 +89,13 @@ export default function SignInPage() {
               <label className="text-sm font-semibold text-gray-700">
                 Password
               </label>
-
-              <Link
-                href="/forgot-password"
-                className="text-xs font-semibold text-green-700 hover:underline"
+              <span
+                aria-disabled="true"
+                title="Coming soon"
+                className="cursor-not-allowed text-xs font-semibold text-gray-400"
               >
                 Forgot Password?
-              </Link>
+              </span>
             </div>
 
             <div className="relative">
@@ -115,7 +112,7 @@ export default function SignInPage() {
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
                 aria-label="Toggle password visibility"
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-500"
+                className="absolute top-1/2 right-4 -translate-y-1/2 text-gray-500"
               >
                 {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
               </button>
@@ -124,7 +121,10 @@ export default function SignInPage() {
 
           {/* Error */}
           {error && (
-            <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-600">
+            <p
+              role="alert"
+              className="rounded-lg bg-red-50 p-3 text-sm text-red-600"
+            >
               {error}
             </p>
           )}
@@ -158,15 +158,21 @@ export default function SignInPage() {
         {/* Sign Up */}
         <p className="mt-7 text-center text-sm text-gray-600">
           Dont have an account?{" "}
-          <Link href="/signUp" className="font-semibold text-green-700 hover:underline">
+          <Link
+            href="/signUp"
+            className="font-semibold text-green-700 hover:underline"
+          >
             Create Account
           </Link>
         </p>
 
-        <Link href="/" className="mt-5 block text-center text-sm text-gray-500 hover:text-green-700">
+        <Link
+          href="/"
+          className="mt-5 block text-center text-sm text-gray-500 hover:text-green-700"
+        >
           ← Back to Home
         </Link>
       </div>
     </main>
-  );
+  )
 }
