@@ -30,6 +30,7 @@ import {
   updateManagerOrderStatus,
   type ManagerOrder,
 } from "@/lib/order-api";
+import { redirectToSignIn } from "@/lib/auth-redirect";
 
 const STATUS_FLOW: Record<string, ManagerOrder["orderStatus"]> = {
   pending: "confirmed",
@@ -101,45 +102,45 @@ export default function StoreManagerOrdersPage() {
     useState<ManagerOrder | null>(null);
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
-
-  // Fetch orders with JWT and retry after token refresh.
-  const fetchOrders = useCallback(
-    async (token: string) => {
-      try {
-        return await getManagerOrders(token);
-      } catch (err) {
-        if (!isUnauthorizedError(err)) {
-          throw err;
-        }
-
-        const newToken = await refreshAccessToken();
-
-        if (!newToken) {
-          throw new Error("Your session has expired. Please login again.");
-        }
-
-        return await getManagerOrders(newToken);
+const fetchOrders = useCallback(
+  async (token: string) => {
+    try {
+      return await getManagerOrders(token);
+    } catch (err) {
+      if (!isUnauthorizedError(err)) {
+        throw err;
       }
-    },
-    [refreshAccessToken]
-  );
 
-  // Load manager orders.
-  useEffect(() => {
-    if (isTokenLoading) return;
+      const newToken = await refreshAccessToken();
 
-    let cancelled = false;
-
-    const loadOrders = async () => {
-      if (!accessToken) {
-        router.replace(
-          `/sign-in?callbackURL=${encodeURIComponent(
-            "/dashboard/store-manager/orders"
-          )}`
+      if (!newToken) {
+        redirectToSignIn(
+          router,
+          "/dashboard/store-manager/orders"
         );
-        return;
+
+        throw new Error("Your session has expired. Please login again.");
       }
 
+      return await getManagerOrders(newToken);
+    }
+  },
+  [refreshAccessToken, router]
+);
+// Load manager orders.
+useEffect(() => {
+  if (isTokenLoading) return;
+
+  let cancelled = false;
+
+  const loadOrders = async () => {
+    if (!accessToken) {
+      redirectToSignIn(
+        router,
+        "/dashboard/store-manager/orders"
+      );
+      return;
+    }
       try {
         setError("");
 
@@ -158,10 +159,9 @@ export default function StoreManagerOrdersPage() {
         toast.error(message);
 
         if (isUnauthorizedError(err)) {
-          router.replace(
-            `/sign-in?callbackURL=${encodeURIComponent(
-              "/dashboard/store-manager/orders"
-            )}`
+          redirectToSignIn(
+            router,
+            "/dashboard/store-manager/orders"
           );
         }
       } finally {
@@ -263,7 +263,7 @@ export default function StoreManagerOrdersPage() {
         toast.error("Please login to continue.");
 
         router.replace(
-          `/sign-in?callbackURL=${encodeURIComponent(
+          `/signIn?callbackURL=${encodeURIComponent(
             "/dashboard/store-manager/orders"
           )}`
         );
@@ -329,7 +329,7 @@ export default function StoreManagerOrdersPage() {
 
         if (isUnauthorizedError(err)) {
           router.replace(
-            `/sign-in?callbackURL=${encodeURIComponent(
+            `/signIn?callbackURL=${encodeURIComponent(
               "/dashboard/store-manager/orders"
             )}`
           );

@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 
@@ -21,7 +21,8 @@ import {
   CheckCircle2,
 } from "lucide-react";
 
-import { authClient } from "@/lib/auth-client";
+import { useJwt } from "@/providers/JwtProvider";
+import { redirectToSignIn } from "@/lib/auth-redirect";
 
 import {
   getMyStore,
@@ -33,7 +34,13 @@ import type {
   StoreInput,
 } from "@/lib/store-api";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -73,35 +80,30 @@ const IMGBB_API_KEY = process.env.NEXT_PUBLIC_IMGBB_API_KEY;
 export default function StoreProfilePage() {
   const router = useRouter();
 
-  const { data: session, isPending } = authClient.useSession();
+  const {
+    accessToken,
+    isTokenLoading,
+    refreshAccessToken,
+  } = useJwt();
 
   const [store, setStore] = useState<StoreType | null>(null);
-
   const [form, setForm] = useState<StoreFormData>(emptyForm);
 
-  // Image states
   const [selectedLogo, setSelectedLogo] = useState<File | null>(null);
   const [selectedBanner, setSelectedBanner] = useState<File | null>(null);
 
   const [logoPreview, setLogoPreview] = useState("");
   const [bannerPreview, setBannerPreview] = useState("");
 
-  // Loading states
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-
   const [editing, setEditing] = useState(false);
 
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
 
-  const user = session?.user;
-
-  const role =
-    (user as typeof user & { role?: string })?.role || "customer";
-
-  // Fill form with store data
-  const fillForm = (data: StoreType) => {
+  // Fill form with store data.
+  const fillForm = useCallback((data: StoreType) => {
     setForm({
       name: data.name || "",
       slug: data.slug || "",
@@ -121,36 +123,42 @@ export default function StoreProfilePage() {
 
     setSelectedLogo(null);
     setSelectedBanner(null);
-  };
+  }, []);
 
-  // Authentication and role checking
-  useEffect(() => {
-    if (isPending) return;
+  // Get a valid JWT token.
+  const runWithFreshToken = useCallback(
+    async <T,>(
+      request: (token: string) => Promise<T>
+    ): Promise<T> => {
+      let token = accessToken;
 
-    if (!session) {
-      router.replace(
-        "/sign-in?callbackURL=/dashboard/store"
-      );
-      return;
-    }
+      if (!token) {
+        token = await refreshAccessToken();
+      }
 
-    if (role === "admin") {
-      router.replace("/dashboard/admin");
-      return;
-    }
+      if (!token) {
+        redirectToSignIn(
+          router,
+          "/dashboard/store-manager/my-store"
+        );
 
-    if (role === "customer") {
-      router.replace("/dashboard/customer");
-    }
-  }, [isPending, session, role, router]);
+        throw new Error("Authentication required. Please login again.");
+      }
 
-  // Fetch store information
-  const fetchStore = async () => {
+      return request(token);
+    },
+    [accessToken, refreshAccessToken, router]
+  );
+
+  // Load store information.
+  const loadStore = useCallback(async () => {
     try {
       setLoading(true);
       setError("");
 
-      const data = await getMyStore();
+      const data = await runWithFreshToken((token) =>
+        getMyStore(token)
+      );
 
       setStore(data);
       fillForm(data);
@@ -163,50 +171,35 @@ export default function StoreProfilePage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [runWithFreshToken, fillForm]);
 
+  // Load store when authentication is ready.
   useEffect(() => {
-    if (isPending || !session || role !== "store_manager") {
-      return;
-    }
+    if (isTokenLoading) return;
 
     let cancelled = false;
 
-    const loadStore = async () => {
+    const fetchStore = async () => {
       try {
         setLoading(true);
         setError("");
 
-        const data = await getMyStore();
+        const data = await runWithFreshToken((token) =>
+          getMyStore(token)
+        );
 
-        if (!cancelled) {
-          setStore(data);
+        if (cancelled) return;
 
-          setForm({
-            name: data.name || "",
-            slug: data.slug || "",
-            description: data.description || "",
-            logo: data.logo || "",
-            banner: data.banner || "",
-            phone: data.phone || "",
-            email: data.email || "",
-            street: data.address?.street || "",
-            city: data.address?.city || "",
-            postalCode: data.address?.postalCode || "",
-            country: data.address?.country || "",
-          });
-
-          setLogoPreview(data.logo || "");
-          setBannerPreview(data.banner || "");
-        }
+        setStore(data);
+        fillForm(data);
       } catch (err) {
-        if (!cancelled) {
-          setError(
-            err instanceof Error
-              ? err.message
-              : "Failed to load store information."
-          );
-        }
+        if (cancelled) return;
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Failed to load store information."
+        );
       } finally {
         if (!cancelled) {
           setLoading(false);
@@ -214,14 +207,19 @@ export default function StoreProfilePage() {
       }
     };
 
-    void loadStore();
+    void fetchStore();
 
     return () => {
       cancelled = true;
     };
-  }, [isPending, session, role]);
+  }, [
+    accessToken,
+    isTokenLoading,
+    runWithFreshToken,
+    fillForm,
+  ]);
 
-  // Handle text input changes
+  // Handle text input changes.
   const handleChange = (
     field: keyof StoreFormData,
     value: string
@@ -232,7 +230,7 @@ export default function StoreProfilePage() {
     }));
   };
 
-  // Upload image to ImgBB
+  // Upload image to ImgBB.
   const uploadImageToImgBB = async (
     file: File
   ): Promise<string> => {
@@ -241,7 +239,6 @@ export default function StoreProfilePage() {
     }
 
     const formData = new FormData();
-
     formData.append("image", file);
 
     const response = await fetch(
@@ -263,7 +260,7 @@ export default function StoreProfilePage() {
     return data.data.url;
   };
 
-  // Select Logo or Banner
+  // Select logo or banner.
   const handleStoreImageChange = (
     field: "logo" | "banner",
     event: React.ChangeEvent<HTMLInputElement>
@@ -298,35 +295,32 @@ export default function StoreProfilePage() {
     setSuccess("");
   };
 
-  // Enter edit mode
+  // Enter edit mode.
   const handleEdit = () => {
     if (!store) return;
 
     fillForm(store);
-
     setError("");
     setSuccess("");
-
     setEditing(true);
   };
 
-  // Cancel editing
+  // Cancel editing.
   const handleCancel = () => {
     if (store) {
       fillForm(store);
     }
 
     setEditing(false);
-
     setError("");
     setSuccess("");
   };
 
-  // Save store information
+  // Save store information.
   const handleSave = async (
-    e: React.FormEvent<HTMLFormElement>
+    event: React.FormEvent<HTMLFormElement>
   ) => {
-    e.preventDefault();
+    event.preventDefault();
 
     if (!store) return;
 
@@ -335,21 +329,17 @@ export default function StoreProfilePage() {
       setError("");
       setSuccess("");
 
-      // Keep existing images if no new image selected
       let logoUrl = store.logo || "";
       let bannerUrl = store.banner || "";
 
-      // Upload new logo
       if (selectedLogo) {
         logoUrl = await uploadImageToImgBB(selectedLogo);
       }
 
-      // Upload new banner
       if (selectedBanner) {
         bannerUrl = await uploadImageToImgBB(selectedBanner);
       }
 
-      // Prepare update payload
       const payload: Partial<StoreInput> = {
         name: form.name.trim(),
         slug: form.slug.trim(),
@@ -365,24 +355,20 @@ export default function StoreProfilePage() {
 
         ...(logoUrl ? { logo: logoUrl } : {}),
         ...(bannerUrl ? { banner: bannerUrl } : {}),
-
         ...(form.email.trim()
           ? { email: form.email.trim() }
           : {}),
       };
 
-      // Update store in backend
-      const updatedStore = await updateMyStore(payload);
+      const updatedStore = await runWithFreshToken((token) =>
+        updateMyStore(payload, token)
+      );
 
       setStore(updatedStore);
-
       fillForm(updatedStore);
 
       setEditing(false);
-
-      setSuccess(
-        "Store information updated successfully."
-      );
+      setSuccess("Store information updated successfully.");
     } catch (err) {
       setError(
         err instanceof Error
@@ -394,13 +380,8 @@ export default function StoreProfilePage() {
     }
   };
 
-  // Loading screen
-  if (
-    isPending ||
-    !session ||
-    role !== "store_manager" ||
-    loading
-  ) {
+  // Loading screen.
+  if (isTokenLoading || loading) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center">
         <Loader2 className="mr-2 h-6 w-6 animate-spin text-primary" />
@@ -412,7 +393,7 @@ export default function StoreProfilePage() {
     );
   }
 
-  // Store loading error
+  // Store loading error.
   if (!store) {
     return (
       <div className="mx-auto max-w-3xl p-6">
@@ -428,7 +409,7 @@ export default function StoreProfilePage() {
               {error || "No store information found."}
             </p>
 
-            <Button onClick={fetchStore}>
+            <Button onClick={() => void loadStore()}>
               <RefreshCw className="mr-2 h-4 w-4" />
               Try Again
             </Button>
@@ -470,7 +451,6 @@ export default function StoreProfilePage() {
       {error && (
         <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-
           {error}
         </div>
       )}
@@ -479,21 +459,16 @@ export default function StoreProfilePage() {
       {success && (
         <div className="flex items-center gap-2 rounded-lg border border-green-500/30 bg-green-500/5 p-4 text-sm text-green-700 dark:text-green-400">
           <CheckCircle2 className="h-4 w-4" />
-
           {success}
         </div>
       )}
 
       {/* Store Banner and Logo */}
       <Card className="overflow-hidden">
-
-        {/* Banner */}
         <div className="relative h-44 bg-linear-to-r from-emerald-700 to-green-500 sm:h-56">
           {(editing ? bannerPreview : store.banner) && (
             <Image
-              src={
-                (editing ? bannerPreview : store.banner)!
-              }
+              src={(editing ? bannerPreview : store.banner)!}
               alt={`${store.name} banner`}
               fill
               unoptimized
@@ -505,17 +480,11 @@ export default function StoreProfilePage() {
         </div>
 
         <CardContent className="relative flex flex-col gap-4 p-5 sm:flex-row sm:items-end sm:justify-between">
-
           <div className="flex items-end gap-4">
-
-            {/* Logo */}
             <div className="-mt-14 flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-4 border-background bg-background shadow-lg">
-
               {(editing ? logoPreview : store.logo) ? (
                 <Image
-                  src={
-                    (editing ? logoPreview : store.logo)!
-                  }
+                  src={(editing ? logoPreview : store.logo)!}
                   alt={store.name}
                   width={96}
                   height={96}
@@ -525,10 +494,8 @@ export default function StoreProfilePage() {
               ) : (
                 <Store className="h-10 w-10 text-muted-foreground" />
               )}
-
             </div>
 
-            {/* Store Name */}
             <div className="pb-1">
               <h2 className="text-xl font-bold">
                 {store.name}
@@ -540,38 +507,28 @@ export default function StoreProfilePage() {
             </div>
           </div>
 
-          {/* Store Status */}
           <Badge
             variant={store.isActive ? "default" : "destructive"}
             className="w-fit"
           >
             {store.isActive ? "Active Store" : "Inactive Store"}
           </Badge>
-
         </CardContent>
       </Card>
 
       {editing ? (
-
         /* Edit Form */
         <form onSubmit={handleSave} className="space-y-6">
 
           {/* Basic Information */}
           <Card>
             <CardHeader>
-              <CardTitle>
-                Basic Information
-              </CardTitle>
+              <CardTitle>Basic Information</CardTitle>
             </CardHeader>
 
             <CardContent className="grid gap-5 sm:grid-cols-2">
-
-              {/* Store Name */}
               <div className="space-y-2">
-                <Label htmlFor="name">
-                  Store Name *
-                </Label>
-
+                <Label htmlFor="name">Store Name *</Label>
                 <Input
                   id="name"
                   value={form.name}
@@ -584,12 +541,8 @@ export default function StoreProfilePage() {
                 />
               </div>
 
-              {/* Store Slug */}
               <div className="space-y-2">
-                <Label htmlFor="slug">
-                  Store Slug *
-                </Label>
-
+                <Label htmlFor="slug">Store Slug *</Label>
                 <Input
                   id="slug"
                   value={form.slug}
@@ -600,12 +553,8 @@ export default function StoreProfilePage() {
                 />
               </div>
 
-              {/* Description */}
               <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="description">
-                  Description *
-                </Label>
-
+                <Label htmlFor="description">Description *</Label>
                 <Textarea
                   id="description"
                   value={form.description}
@@ -617,16 +566,12 @@ export default function StoreProfilePage() {
                 />
               </div>
 
-              {/* Store Logo Upload */}
+              {/* Store Logo */}
               <div className="space-y-3">
-                <Label htmlFor="logo">
-                  Store Logo
-                </Label>
+                <Label htmlFor="logo">Store Logo</Label>
 
                 <div className="flex items-center gap-4">
-
                   <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border bg-muted">
-
                     {logoPreview ? (
                       <Image
                         src={logoPreview}
@@ -640,11 +585,9 @@ export default function StoreProfilePage() {
                         <Store className="h-8 w-8 text-muted-foreground" />
                       </div>
                     )}
-
                   </div>
 
                   <div className="min-w-0 flex-1 space-y-2">
-
                     <Input
                       id="logo"
                       type="file"
@@ -658,16 +601,13 @@ export default function StoreProfilePage() {
                     <p className="text-xs text-muted-foreground">
                       JPG, PNG or WebP. Maximum 5MB.
                     </p>
-
                   </div>
                 </div>
               </div>
 
-              {/* Store Banner Upload */}
+              {/* Store Banner */}
               <div className="space-y-3">
-                <Label htmlFor="banner">
-                  Store Banner
-                </Label>
+                <Label htmlFor="banner">Store Banner</Label>
 
                 {bannerPreview && (
                   <div className="relative aspect-video w-full overflow-hidden rounded-xl border">
@@ -696,12 +636,8 @@ export default function StoreProfilePage() {
                 </p>
               </div>
 
-              {/* Phone */}
               <div className="space-y-2">
-                <Label htmlFor="phone">
-                  Phone *
-                </Label>
-
+                <Label htmlFor="phone">Phone *</Label>
                 <Input
                   id="phone"
                   type="tel"
@@ -713,12 +649,8 @@ export default function StoreProfilePage() {
                 />
               </div>
 
-              {/* Email */}
               <div className="space-y-2">
-                <Label htmlFor="email">
-                  Email
-                </Label>
-
+                <Label htmlFor="email">Email</Label>
                 <Input
                   id="email"
                   type="email"
@@ -728,26 +660,18 @@ export default function StoreProfilePage() {
                   }
                 />
               </div>
-
             </CardContent>
           </Card>
 
           {/* Store Address */}
           <Card>
             <CardHeader>
-              <CardTitle>
-                Store Address
-              </CardTitle>
+              <CardTitle>Store Address</CardTitle>
             </CardHeader>
 
             <CardContent className="grid gap-5 sm:grid-cols-2">
-
-              {/* Street */}
               <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="street">
-                  Street Address *
-                </Label>
-
+                <Label htmlFor="street">Street Address *</Label>
                 <Input
                   id="street"
                   value={form.street}
@@ -758,12 +682,8 @@ export default function StoreProfilePage() {
                 />
               </div>
 
-              {/* City */}
               <div className="space-y-2">
-                <Label htmlFor="city">
-                  City *
-                </Label>
-
+                <Label htmlFor="city">City *</Label>
                 <Input
                   id="city"
                   value={form.city}
@@ -774,12 +694,8 @@ export default function StoreProfilePage() {
                 />
               </div>
 
-              {/* Postal Code */}
               <div className="space-y-2">
-                <Label htmlFor="postalCode">
-                  Postal Code
-                </Label>
-
+                <Label htmlFor="postalCode">Postal Code</Label>
                 <Input
                   id="postalCode"
                   value={form.postalCode}
@@ -789,12 +705,8 @@ export default function StoreProfilePage() {
                 />
               </div>
 
-              {/* Country */}
               <div className="space-y-2 sm:col-span-2">
-                <Label htmlFor="country">
-                  Country *
-                </Label>
-
+                <Label htmlFor="country">Country *</Label>
                 <Input
                   id="country"
                   value={form.country}
@@ -804,13 +716,11 @@ export default function StoreProfilePage() {
                   required
                 />
               </div>
-
             </CardContent>
           </Card>
 
           {/* Action Buttons */}
           <div className="flex flex-wrap justify-end gap-3">
-
             <Button
               type="button"
               variant="outline"
@@ -821,10 +731,7 @@ export default function StoreProfilePage() {
               Cancel
             </Button>
 
-            <Button
-              type="submit"
-              disabled={saving}
-            >
+            <Button type="submit" disabled={saving}>
               {saving ? (
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               ) : (
@@ -833,27 +740,18 @@ export default function StoreProfilePage() {
 
               {saving ? "Saving..." : "Save Changes"}
             </Button>
-
           </div>
-
         </form>
-
       ) : (
-
         /* Store Details */
         <div className="grid gap-6 lg:grid-cols-3">
 
-          {/* Store Information */}
           <Card className="lg:col-span-2">
             <CardHeader>
-              <CardTitle>
-                Store Information
-              </CardTitle>
+              <CardTitle>Store Information</CardTitle>
             </CardHeader>
 
             <CardContent className="space-y-5">
-
-              {/* Description */}
               <div>
                 <p className="mb-1 text-sm font-medium text-muted-foreground">
                   Description
@@ -865,61 +763,48 @@ export default function StoreProfilePage() {
               </div>
 
               <div className="grid gap-5 sm:grid-cols-2">
-
-                {/* Phone */}
                 <div className="flex items-start gap-3">
                   <Phone className="mt-1 h-4 w-4 text-muted-foreground" />
-
                   <div>
                     <p className="text-sm text-muted-foreground">
                       Phone
                     </p>
-
                     <p className="font-medium">
                       {store.phone || "Not provided"}
                     </p>
                   </div>
                 </div>
 
-                {/* Email */}
                 <div className="flex items-start gap-3">
                   <Mail className="mt-1 h-4 w-4 text-muted-foreground" />
-
                   <div>
                     <p className="text-sm text-muted-foreground">
                       Email
                     </p>
-
                     <p className="font-medium">
                       {store.email || "Not provided"}
                     </p>
                   </div>
                 </div>
 
-                {/* Slug */}
                 <div className="flex items-start gap-3">
                   <Globe className="mt-1 h-4 w-4 text-muted-foreground" />
-
                   <div>
                     <p className="text-sm text-muted-foreground">
                       Store Slug
                     </p>
-
                     <p className="font-medium">
                       {store.slug}
                     </p>
                   </div>
                 </div>
 
-                {/* Status */}
                 <div className="flex items-start gap-3">
                   <Building2 className="mt-1 h-4 w-4 text-muted-foreground" />
-
                   <div>
                     <p className="text-sm text-muted-foreground">
                       Store Status
                     </p>
-
                     <p className="font-medium">
                       {store.isActive
                         ? "Currently Active"
@@ -927,7 +812,6 @@ export default function StoreProfilePage() {
                     </p>
                   </div>
                 </div>
-
               </div>
             </CardContent>
           </Card>
@@ -935,20 +819,15 @@ export default function StoreProfilePage() {
           {/* Store Address */}
           <Card>
             <CardHeader>
-              <CardTitle>
-                Store Address
-              </CardTitle>
+              <CardTitle>Store Address</CardTitle>
             </CardHeader>
 
             <CardContent>
               <div className="flex items-start gap-3">
-
                 <MapPin className="mt-1 h-5 w-5 shrink-0 text-muted-foreground" />
 
                 <div className="space-y-1 text-sm">
-
                   <p>{store.address.street}</p>
-
                   <p>{store.address.city}</p>
 
                   {store.address.postalCode && (
@@ -956,15 +835,12 @@ export default function StoreProfilePage() {
                   )}
 
                   <p>{store.address.country}</p>
-
                 </div>
               </div>
             </CardContent>
           </Card>
-
         </div>
       )}
-
     </div>
   );
 }

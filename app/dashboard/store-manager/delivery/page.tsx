@@ -26,6 +26,7 @@ import {
 } from "@/lib/order-api";
 
 import { useJwt } from "@/providers/JwtProvider";
+import { redirectToSignIn } from "@/lib/auth-redirect";
 
 type DeliveryStatus = ManagerOrder["orderStatus"];
 
@@ -53,19 +54,21 @@ const statusStyles: Record<string, string> = {
   cancelled: "bg-red-100 text-red-700",
 };
 
-const formatDate = (date: string) =>
-  new Date(date).toLocaleDateString("en-BD", {
+const formatDate = (date: string | Date) => {
+  return new Date(date).toLocaleDateString("en-BD", {
     day: "numeric",
     month: "short",
     year: "numeric",
   });
+};
 
-const formatCurrency = (amount: number) =>
-  new Intl.NumberFormat("en-BD", {
+const formatCurrency = (amount: number) => {
+  return new Intl.NumberFormat("en-BD", {
     style: "currency",
     currency: "BDT",
     maximumFractionDigits: 0,
   }).format(amount || 0);
+};
 
 function StatCard({
   title,
@@ -82,6 +85,7 @@ function StatCard({
     <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium text-gray-500">{title}</p>
+
         <div className={`rounded-xl p-3 ${color}`}>
           <Icon size={21} />
         </div>
@@ -110,8 +114,14 @@ export default function StoreManagerDeliveryPage() {
   const [filter, setFilter] = useState("all");
   const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
+const redirectToLogin = useCallback(() => {
+  redirectToSignIn(
+    router,
+    "/dashboard/store-manager/delivery"
+  );
+}, [router]);
 
-  // JWT request with one retry after token refresh.
+  // JWT request with refresh and retry
   const runWithFreshToken = useCallback(
     async <T,>(request: (token: string) => Promise<T>): Promise<T> => {
       let token = accessToken;
@@ -121,10 +131,8 @@ export default function StoreManagerDeliveryPage() {
       }
 
       if (!token) {
-        router.replace(
-          "/sign-in?callbackURL=/dashboard/store-manager/delivery"
-        );
-        throw new Error("Please login to continue.");
+        redirectToLogin();
+        throw new Error("Your session has expired. Please login again.");
       }
 
       try {
@@ -145,26 +153,29 @@ export default function StoreManagerDeliveryPage() {
         const newToken = await refreshAccessToken();
 
         if (!newToken) {
-          router.replace(
-            "/sign-in?callbackURL=/dashboard/store-manager/delivery"
-          );
+          redirectToLogin();
 
-          throw new Error("Your session has expired. Please login again.");
+          throw new Error(
+            "Your session has expired. Please login again."
+          );
         }
 
         return await request(newToken);
       }
     },
-    [accessToken, refreshAccessToken, router]
+    [accessToken, refreshAccessToken, redirectToLogin]
   );
+
+  // Load manager orders
   const loadOrders = useCallback(async () => {
     try {
+      setError("");
+
       const data = await runWithFreshToken((token) =>
         getManagerOrders(token)
       );
 
       setOrders(data);
-      setError("");
     } catch (err) {
       const message =
         err instanceof Error
@@ -177,44 +188,54 @@ export default function StoreManagerDeliveryPage() {
       setLoading(false);
     }
   }, [runWithFreshToken]);
-  useEffect(() => {
-    if (isTokenLoading) return;
 
-    if (!accessToken) {
-      router.replace(
-        "/sign-in?callbackURL=/dashboard/store-manager/delivery"
-      );
-      return;
-    }
+// Initial load and refresh
+useEffect(() => {
+  if (isTokenLoading) return;
 
-    let cancelled = false;
+  if (!accessToken) {
+    redirectToLogin();
+    return;
+  }
 
-    Promise.resolve().then(() => {
-      if (!cancelled) {
-        void loadOrders();
-      }
-    });
+  let cancelled = false;
 
-    return () => {
-      cancelled = true;
-    };
-  }, [
-    accessToken,
-    isTokenLoading,
-    loadOrders,
-    refreshKey,
-    router,
-  ]);
+  const fetchOrders = async () => {
+    if (cancelled) return;
 
+    await loadOrders();
+  };
+
+  void fetchOrders();
+
+  return () => {
+    cancelled = true;
+  };
+}, [
+  accessToken,
+  isTokenLoading,
+  loadOrders,
+  refreshKey,
+  redirectToLogin,
+]);
+
+
+  // Manual refresh
   const handleRefresh = () => {
+    if (loading) return;
+
     setLoading(true);
     setError("");
     setRefreshKey((previous) => previous + 1);
   };
+
+  // Update delivery status
   const handleStatusUpdate = async (
     orderId: string,
     status: DeliveryStatus
   ) => {
+    if (updatingId) return;
+
     try {
       setUpdatingId(orderId);
       setError("");
@@ -239,22 +260,22 @@ export default function StoreManagerDeliveryPage() {
     }
   };
 
+  // Exclude cancelled orders
   const deliveryOrders = useMemo(() => {
     return orders.filter(
       (order) => order.orderStatus !== "cancelled"
     );
   }, [orders]);
 
+  // Search and filter
   const filteredOrders = useMemo(() => {
+    const searchTerm = search.trim().toLowerCase();
+
     return deliveryOrders.filter((order) => {
       const matchesSearch =
-        order.orderNumber
-          .toLowerCase()
-          .includes(search.toLowerCase()) ||
-        order.shippingAddress.fullName
-          .toLowerCase()
-          .includes(search.toLowerCase()) ||
-        order.shippingAddress.phone.includes(search);
+        order.orderNumber.toLowerCase().includes(searchTerm) ||
+        order.shippingAddress.fullName.toLowerCase().includes(searchTerm) ||
+        order.shippingAddress.phone.includes(searchTerm);
 
       const matchesFilter =
         filter === "all" || order.orderStatus === filter;
@@ -287,6 +308,7 @@ export default function StoreManagerDeliveryPage() {
             size={36}
             className="mx-auto animate-spin text-emerald-600"
           />
+
           <p className="mt-3 text-sm text-gray-500">
             Loading delivery orders...
           </p>
@@ -300,14 +322,17 @@ export default function StoreManagerDeliveryPage() {
       <div className="flex min-h-[50vh] items-center justify-center p-5">
         <div className="max-w-md rounded-2xl border border-red-200 bg-white p-8 text-center">
           <Truck className="mx-auto text-red-500" size={38} />
+
           <h2 className="mt-4 text-lg font-bold text-gray-900">
             Unable to load deliveries
           </h2>
+
           <p className="mt-2 text-sm text-gray-500">{error}</p>
 
           <button
             onClick={handleRefresh}
-            className="mt-5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+            disabled={loading}
+            className="mt-5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
           >
             Try Again
           </button>
@@ -328,7 +353,9 @@ export default function StoreManagerDeliveryPage() {
             >
               Dashboard
             </Link>
+
             <span>/</span>
+
             <span className="text-gray-900">Delivery</span>
           </div>
 
@@ -402,25 +429,25 @@ export default function StoreManagerDeliveryPage() {
             {
               label: "Confirmed",
               count: deliveryOrders.filter(
-                (o) => o.orderStatus === "confirmed"
+                (order) => order.orderStatus === "confirmed"
               ).length,
             },
             {
               label: "Processing",
               count: deliveryOrders.filter(
-                (o) => o.orderStatus === "processing"
+                (order) => order.orderStatus === "processing"
               ).length,
             },
             {
               label: "Shipped",
               count: deliveryOrders.filter(
-                (o) => o.orderStatus === "shipped"
+                (order) => order.orderStatus === "shipped"
               ).length,
             },
             {
               label: "Out for Delivery",
               count: deliveryOrders.filter(
-                (o) => o.orderStatus === "out_for_delivery"
+                (order) => order.orderStatus === "out_for_delivery"
               ).length,
             },
           ].map((item) => (
@@ -429,6 +456,7 @@ export default function StoreManagerDeliveryPage() {
               className="rounded-xl bg-gray-50 p-4"
             >
               <p className="text-sm text-gray-500">{item.label}</p>
+
               <p className="mt-2 text-2xl font-bold text-gray-900">
                 {item.count}
               </p>
@@ -445,6 +473,7 @@ export default function StoreManagerDeliveryPage() {
               <h2 className="text-lg font-bold text-gray-900">
                 Delivery Orders
               </h2>
+
               <p className="mt-1 text-sm text-gray-500">
                 Search orders and update their delivery status.
               </p>
@@ -456,9 +485,10 @@ export default function StoreManagerDeliveryPage() {
                   size={17}
                   className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
                 />
+
                 <input
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search order, customer or phone..."
                   className="w-full rounded-xl border border-gray-200 py-2.5 pl-10 pr-4 text-sm outline-none focus:border-emerald-500 sm:w-64"
                 />
@@ -466,7 +496,7 @@ export default function StoreManagerDeliveryPage() {
 
               <select
                 value={filter}
-                onChange={(e) => setFilter(e.target.value)}
+                onChange={(event) => setFilter(event.target.value)}
                 className="rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm outline-none focus:border-emerald-500"
               >
                 <option value="all">All Status</option>
@@ -484,9 +514,11 @@ export default function StoreManagerDeliveryPage() {
         {filteredOrders.length === 0 ? (
           <div className="p-12 text-center">
             <Truck className="mx-auto text-gray-300" size={42} />
+
             <h3 className="mt-3 font-semibold text-gray-800">
               No delivery orders found
             </h3>
+
             <p className="mt-1 text-sm text-gray-500">
               Try changing your search or status filter.
             </p>
@@ -520,6 +552,7 @@ export default function StoreManagerDeliveryPage() {
                         <p className="font-semibold text-gray-900">
                           {order.orderNumber}
                         </p>
+
                         <p className="mt-1 text-xs text-gray-400">
                           {order.items.length} item(s)
                         </p>
@@ -529,6 +562,7 @@ export default function StoreManagerDeliveryPage() {
                         <p className="font-medium text-gray-800">
                           {order.shippingAddress.fullName}
                         </p>
+
                         <p className="mt-1 text-xs text-gray-500">
                           {order.shippingAddress.phone}
                         </p>
@@ -540,6 +574,7 @@ export default function StoreManagerDeliveryPage() {
                             size={15}
                             className="mt-0.5 shrink-0 text-emerald-600"
                           />
+
                           <span className="line-clamp-2">
                             {order.shippingAddress.address},{" "}
                             {order.shippingAddress.city}
@@ -575,7 +610,7 @@ export default function StoreManagerDeliveryPage() {
                             onClick={() =>
                               handleStatusUpdate(order._id, next)
                             }
-                            disabled={isUpdating}
+                            disabled={isUpdating || updatingId !== null}
                             className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             {isUpdating ? (
@@ -586,6 +621,7 @@ export default function StoreManagerDeliveryPage() {
                             ) : (
                               <ArrowRight size={14} />
                             )}
+
                             {nextStatusLabel[order.orderStatus]}
                           </button>
                         ) : (

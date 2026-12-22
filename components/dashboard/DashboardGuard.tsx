@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
+
 import { authClient } from "@/lib/auth-client";
 
 type UserRole = "admin" | "store_manager" | "customer";
@@ -34,10 +35,18 @@ export default function DashboardGuard({
 
     let active = true;
 
+    const redirectToLogin = () => {
+      const callbackURL = pathname || "/dashboard";
+
+      router.replace(
+        `/signIn?callbackURL=${encodeURIComponent(callbackURL)}`
+      );
+    };
+
     const verifyUser = async () => {
       try {
         if (!session) {
-          router.replace("/signIn");
+          redirectToLogin();
           return;
         }
 
@@ -52,7 +61,7 @@ export default function DashboardGuard({
           role !== "store_manager" &&
           role !== "customer"
         ) {
-          router.replace("/signIn");
+          redirectToLogin();
           return;
         }
 
@@ -72,21 +81,21 @@ export default function DashboardGuard({
           (role === "store_manager" && isManagerRoute) ||
           (role === "customer" && isCustomerRoute);
 
-        // Dashboard overview route
+        // Redirect dashboard overview to role-specific dashboard.
         if (pathname === "/dashboard") {
           router.replace(allowedBase);
           return;
         }
 
-        // Prevent accessing another role's dashboard
+        // Prevent accessing another role's dashboard.
         if (!isRoleAllowed) {
           router.replace(allowedBase);
           return;
         }
 
-        // Verify session with backend
+        // Verify session with backend.
         if (!API_URL) {
-          throw new Error("API URL is not configured");
+          throw new Error("API URL is not configured.");
         }
 
         const response = await fetch(`${API_URL}/api/users/me`, {
@@ -98,14 +107,15 @@ export default function DashboardGuard({
         if (!active) return;
 
         if (response.status === 401 || response.status === 403) {
-          router.replace("/signIn");
+          redirectToLogin();
           return;
         }
 
         if (!response.ok) {
-          throw new Error("Unable to verify account");
+          throw new Error("Unable to verify account.");
         }
 
+        setError(false);
         setVerified(true);
       } catch {
         if (active) {

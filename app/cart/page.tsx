@@ -65,7 +65,7 @@ export default function CartPage() {
       const result = await response.json()
 
       if (response.status === 401) {
-        router.push(`/sign-in?callbackURL=${encodeURIComponent("/cart")}`)
+        router.push(`/signIn?callbackURL=${encodeURIComponent("/cart")}`)
         return
       }
 
@@ -102,7 +102,7 @@ export default function CartPage() {
         if (!active) return
 
         if (response.status === 401) {
-          router.push(`/sign-in?callbackURL=${encodeURIComponent("/cart")}`)
+          router.push(`/signIn?callbackURL=${encodeURIComponent("/cart")}`)
           return
         }
 
@@ -147,7 +147,7 @@ export default function CartPage() {
       const result = await response.json()
 
       if (response.status === 401) {
-        router.push(`/sign-in?callbackURL=${encodeURIComponent("/cart")}`)
+        router.push(`/signIn?callbackURL=${encodeURIComponent("/cart")}`)
         return
       }
 
@@ -179,7 +179,7 @@ export default function CartPage() {
       const result = await response.json()
 
       if (response.status === 401) {
-        router.push(`/sign-in?callbackURL=${encodeURIComponent("/cart")}`)
+        router.push(`/signIn?callbackURL=${encodeURIComponent("/cart")}`)
         return
       }
 

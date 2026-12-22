@@ -91,7 +91,7 @@ export default function ManagerProductsPage() {
 
         if (!newToken) {
           router.replace(
-            `/sign-in?callbackURL=${encodeURIComponent(
+            `/signIn?callbackURL=${encodeURIComponent(
               "/dashboard/store-manager/products"
             )}`
           );
@@ -111,7 +111,7 @@ export default function ManagerProductsPage() {
 
     if (!accessToken) {
       router.replace(
-        `/sign-in?callbackURL=${encodeURIComponent(
+        `/signIn?callbackURL=${encodeURIComponent(
           "/dashboard/store-manager/products"
         )}`
       );

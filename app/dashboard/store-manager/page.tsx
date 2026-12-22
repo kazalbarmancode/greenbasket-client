@@ -117,7 +117,7 @@ export default function StoreManagerDashboardPage() {
 
     if (!session) {
       router.replace(
-        "/sign-in?callbackURL=/dashboard/store-manager"
+        "/signIn?callbackURL=/dashboard/store-manager"
       );
       return;
     }
@@ -165,7 +165,7 @@ export default function StoreManagerDashboardPage() {
 
         if (!newToken) {
           router.replace(
-            "/sign-in?callbackURL=/dashboard/store-manager"
+            "/signIn?callbackURL=/dashboard/store-manager"
           );
           return;
         }

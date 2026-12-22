@@ -175,7 +175,7 @@ export default function AdminOrdersPage() {
       if (!token) {
         toast.error("Please login to continue.");
         router.replace(
-          "/sign-in?callbackURL=/dashboard/admin/orders"
+          "/signIn?callbackURL=/dashboard/admin/orders"
         );
         throw new Error("Authentication required.");
       }
@@ -189,7 +189,7 @@ export default function AdminOrdersPage() {
           toast.error("Your session has expired. Please login again.");
 
           router.replace(
-            "/sign-in?callbackURL=/dashboard/admin/orders"
+            "/signIn?callbackURL=/dashboard/admin/orders"
           );
 
           throw new Error("Authentication required.");
@@ -202,7 +202,7 @@ export default function AdminOrdersPage() {
         toast.error("Authentication failed. Please login again.");
 
         router.replace(
-          "/sign-in?callbackURL=/dashboard/admin/orders"
+          "/signIn?callbackURL=/dashboard/admin/orders"
         );
 
         throw new Error("Authentication failed.");
@@ -264,7 +264,7 @@ export default function AdminOrdersPage() {
       toast.error("Please login to access admin orders.");
 
       router.replace(
-        "/sign-in?callbackURL=/dashboard/admin/orders"
+        "/signIn?callbackURL=/dashboard/admin/orders"
       );
       return;
     }

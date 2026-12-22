@@ -119,7 +119,7 @@ export default function AdminDashboardPage() {
       toast.error("Please login to access the admin dashboard.");
 
       router.replace(
-        "/sign-in?callbackURL=/dashboard/admin"
+        "/signIn?callbackURL=/dashboard/admin"
       );
       return;
     }

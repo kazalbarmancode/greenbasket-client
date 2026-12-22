@@ -1,10 +1,9 @@
+"use client"
 
-"use client";
-
-import { useCallback, useEffect, useState } from "react";
-import Image from "next/image";
-import { useRouter } from "next/navigation";
-import toast from "react-hot-toast";
+import { useCallback, useEffect, useState } from "react"
+import Image from "next/image"
+import { useRouter } from "next/navigation"
+import toast from "react-hot-toast"
 
 import {
   Store as StoreIcon,
@@ -20,29 +19,27 @@ import {
   Pencil,
   Save,
   X,
-} from "lucide-react";
+} from "lucide-react"
 
-import {
-  getMyStore,
-  updateMyStore,
-} from "@/lib/store-api";
+import { getMyStore, updateMyStore } from "@/lib/store-api"
 
-import type { Store, StoreInput } from "@/lib/store-api";
-import { useJwt } from "@/providers/JwtProvider";
+import type { Store, StoreInput } from "@/lib/store-api"
+import { useJwt } from "@/providers/JwtProvider"
+import { redirectToSignIn } from "@/lib/auth-redirect"
 
 interface StoreForm {
-  name: string;
-  description: string;
-  logo: string;
-  banner: string;
-  phone: string;
-  email: string;
+  name: string
+  description: string
+  logo: string
+  banner: string
+  phone: string
+  email: string
   address: {
-    street: string;
-    city: string;
-    postalCode: string;
-    country: string;
-  };
+    street: string
+    city: string
+    postalCode: string
+    country: string
+  }
 }
 
 const initialForm: StoreForm = {
@@ -58,83 +55,64 @@ const initialForm: StoreForm = {
     postalCode: "",
     country: "",
   },
-};
+}
 
 const inputClass =
-  "w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20";
+  "w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
 
-const labelClass =
-  "mb-1.5 block text-sm font-medium";
+const labelClass = "mb-1.5 block text-sm font-medium"
 
 export default function MyStorePage() {
-  const router = useRouter();
+  const router = useRouter()
 
-  const {
-    accessToken,
-    isTokenLoading,
-    refreshAccessToken,
-  } = useJwt();
+  const { accessToken, isTokenLoading, refreshAccessToken } = useJwt()
 
-  const [store, setStore] = useState<Store | null>(null);
-  const [form, setForm] = useState<StoreForm>(initialForm);
+  const [store, setStore] = useState<Store | null>(null)
+  const [form, setForm] = useState<StoreForm>(initialForm)
 
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [error, setError] = useState("");
-
-  // Execute API request and retry once if JWT expires.
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [editing, setEditing] = useState(false)
+  const [error, setError] = useState("")
   const runWithFreshToken = useCallback(
-    async <T,>(
-      request: (token: string) => Promise<T>
-    ): Promise<T> => {
-      let token = accessToken;
+    async <T,>(request: (token: string) => Promise<T>): Promise<T> => {
+      let token = accessToken
 
       if (!token) {
-        token = await refreshAccessToken();
+        token = await refreshAccessToken()
       }
 
       if (!token) {
-        router.replace(
-          "/sign-in?callbackURL=/dashboard/store-manager/my-store"
-        );
+        redirectToSignIn(router, "/dashboard/store-manager/my-store")
 
-        throw new Error("Please login to continue.");
+        throw new Error("Please login to continue.")
       }
 
       try {
-        return await request(token);
+        return await request(token)
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "";
+        const message = err instanceof Error ? err.message : ""
 
         const isUnauthorized =
           /401|unauthorized|access token|token expired|invalid token/i.test(
             message
-          );
+          )
 
-        if (!isUnauthorized) {
-          throw err;
-        }
+        if (!isUnauthorized) throw err
 
-        const newToken = await refreshAccessToken();
+        const newToken = await refreshAccessToken()
 
         if (!newToken) {
-          router.replace(
-            "/sign-in?callbackURL=/dashboard/store-manager/my-store"
-          );
+          redirectToSignIn(router, "/dashboard/store-manager/my-store")
 
-          throw new Error(
-            "Your session has expired. Please login again."
-          );
+          throw new Error("Your session has expired. Please login again.")
         }
 
-        return await request(newToken);
+        return await request(newToken)
       }
     },
     [accessToken, refreshAccessToken, router]
-  );
-
+  )
   // Convert Store data to editable form.
   const createFormData = (data: Store): StoreForm => ({
     name: data.name || "",
@@ -149,99 +127,99 @@ export default function MyStorePage() {
       postalCode: data.address?.postalCode || "",
       country: data.address?.country || "",
     },
-  });
+  })
 
   // Load store information.
   const loadStore = useCallback(async () => {
     try {
-      const data = await runWithFreshToken((token) =>
-        getMyStore(token)
-      );
+      const data = await runWithFreshToken((token) => getMyStore(token))
 
-      setStore(data);
-      setForm(createFormData(data));
-      setError("");
+      setStore(data)
+      setForm(createFormData(data))
+      setError("")
     } catch (err) {
       const message =
-        err instanceof Error
-          ? err.message
-          : "Failed to load your store.";
+        err instanceof Error ? err.message : "Failed to load your store."
 
-      setStore(null);
-      setError(message);
-      toast.error(message);
+      setStore(null)
+      setError(message)
+      toast.error(message)
     } finally {
-      setLoading(false);
+      setLoading(false)
     }
-  }, [runWithFreshToken]);
+  }, [runWithFreshToken])
+// Load store information.
+useEffect(() => {
+  if (isTokenLoading) return;
 
-  useEffect(() => {
-    if (isTokenLoading) return;
+  if (!accessToken) {
+    redirectToSignIn(
+      router,
+      "/dashboard/store-manager/my-store"
+    );
+    return;
+  }
 
-    if (!accessToken) {
-      router.replace(
-        "/sign-in?callbackURL=/dashboard/store-manager/my-store"
-      );
-      return;
+  let cancelled = false;
+
+  const fetchStore = async () => {
+    if (!cancelled) {
+      await loadStore();
     }
+  };
 
-    let cancelled = false;
+  void fetchStore();
 
-    Promise.resolve().then(() => {
-      if (!cancelled) {
-        void loadStore();
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [accessToken, isTokenLoading, loadStore, router]);
+  return () => {
+    cancelled = true;
+  };
+}, [
+  accessToken,
+  isTokenLoading,
+  loadStore,
+  router,
+]);
 
   // Manual refresh.
   const handleRefresh = async () => {
-    setLoading(true);
-    setError("");
+    setLoading(true)
+    setError("")
 
     try {
-      const data = await runWithFreshToken((token) =>
-        getMyStore(token)
-      );
+      const data = await runWithFreshToken((token) => getMyStore(token))
 
-      setStore(data);
-      setForm(createFormData(data));
-      setEditing(false);
+      setStore(data)
+      setForm(createFormData(data))
+      setEditing(false)
 
-      toast.success("Store information refreshed successfully.");
+      toast.success("Store information refreshed successfully.")
     } catch (err) {
       const message =
-        err instanceof Error
-          ? err.message
-          : "Failed to load your store.";
+        err instanceof Error ? err.message : "Failed to load your store."
 
-      setError(message);
-      toast.error(message);
+      setError(message)
+      toast.error(message)
     } finally {
-      setLoading(false);
+      setLoading(false)
     }
-  };
+  }
 
   // Start editing.
   const handleEdit = () => {
-    if (!store) return;
+    if (!store) return
 
-    setForm(createFormData(store));
-    setEditing(true);
-  };
+    setForm(createFormData(store))
+    setEditing(true)
+  }
 
   // Cancel editing.
   const handleCancel = () => {
     if (store) {
-      setForm(createFormData(store));
+      setForm(createFormData(store))
     }
 
-    setEditing(false);
-  };
+    setEditing(false)
+  }
 
   // Update normal form fields.
   const handleChange = (
@@ -251,8 +229,8 @@ export default function MyStorePage() {
     setForm((previous) => ({
       ...previous,
       [field]: value,
-    }));
-  };
+    }))
+  }
 
   // Update address fields.
   const handleAddressChange = (
@@ -265,66 +243,60 @@ export default function MyStorePage() {
         ...previous.address,
         [field]: value,
       },
-    }));
-  };
+    }))
+  }
 
   // Save store information.
   const handleSave = async () => {
     if (!form.name.trim()) {
-      toast.error("Store name is required.");
-      return;
+      toast.error("Store name is required.")
+      return
     }
 
     if (!form.description.trim()) {
-      toast.error("Store description is required.");
-      return;
+      toast.error("Store description is required.")
+      return
     }
 
     if (!form.phone.trim()) {
-      toast.error("Phone number is required.");
-      return;
+      toast.error("Phone number is required.")
+      return
     }
 
     if (!form.address.street.trim()) {
-      toast.error("Street address is required.");
-      return;
+      toast.error("Street address is required.")
+      return
     }
 
     if (!form.address.city.trim()) {
-      toast.error("City is required.");
-      return;
+      toast.error("City is required.")
+      return
     }
 
     if (!form.address.country.trim()) {
-      toast.error("Country is required.");
-      return;
+      toast.error("Country is required.")
+      return
     }
 
     if (
       form.email.trim() &&
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())
     ) {
-      toast.error("Please enter a valid email address.");
-      return;
+      toast.error("Please enter a valid email address.")
+      return
     }
 
-    if (
-      form.logo.trim() &&
-      !/^https?:\/\/.+/i.test(form.logo.trim())
-    ) {
-      toast.error("Please enter a valid Logo URL.");
-      return;
+    if (form.logo.trim() && !/^https?:\/\/.+/i.test(form.logo.trim())) {
+      toast.error("Please enter a valid Logo URL.")
+      return
     }
 
-    if (
-      form.banner.trim() &&
-      !/^https?:\/\/.+/i.test(form.banner.trim())
-    ) {
-      toast.error("Please enter a valid Banner URL.");
-      return;
+    if (form.banner.trim() && !/^https?:\/\/.+/i.test(form.banner.trim())) {
+      toast.error("Please enter a valid Banner URL.")
+      return
     }
 
-    setSaving(true);
+    setSaving(true)
 
     try {
       const payload: Partial<StoreInput> = {
@@ -340,28 +312,26 @@ export default function MyStorePage() {
           postalCode: form.address.postalCode.trim(),
           country: form.address.country.trim(),
         },
-      };
+      }
 
       const updatedStore = await runWithFreshToken((token) =>
         updateMyStore(payload, token)
-      );
+      )
 
-      setStore(updatedStore);
-      setForm(createFormData(updatedStore));
-      setEditing(false);
+      setStore(updatedStore)
+      setForm(createFormData(updatedStore))
+      setEditing(false)
 
-      toast.success("Store updated successfully!");
+      toast.success("Store updated successfully!")
     } catch (err) {
       const message =
-        err instanceof Error
-          ? err.message
-          : "Failed to update store.";
+        err instanceof Error ? err.message : "Failed to update store."
 
-      toast.error(message);
+      toast.error(message)
     } finally {
-      setSaving(false);
+      setSaving(false)
     }
-  };
+  }
 
   // Loading UI.
   if (loading || isTokenLoading) {
@@ -373,11 +343,9 @@ export default function MyStorePage() {
           Loading your store information...
         </p>
 
-        <p className="text-xs text-muted-foreground">
-          Please wait a moment.
-        </p>
+        <p className="text-xs text-muted-foreground">Please wait a moment.</p>
       </div>
-    );
+    )
   }
 
   // Error UI.
@@ -401,13 +369,11 @@ export default function MyStorePage() {
           disabled={loading}
           className="inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:cursor-not-allowed disabled:opacity-60"
         >
-          <RefreshCw
-            className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
-          />
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           Try Again
         </button>
       </div>
-    );
+    )
   }
 
   return (
@@ -415,9 +381,7 @@ export default function MyStorePage() {
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">
-            My Store
-          </h1>
+          <h1 className="text-2xl font-bold tracking-tight">My Store</h1>
 
           <p className="mt-1 text-sm text-muted-foreground">
             Manage your store profile and business information.
@@ -516,9 +480,7 @@ export default function MyStorePage() {
           <div className="min-w-0 flex-1">
             <h2 className="text-xl font-bold">{store.name}</h2>
 
-            <p className="mt-1 text-sm text-muted-foreground">
-              {store.slug}
-            </p>
+            <p className="mt-1 text-sm text-muted-foreground">{store.slug}</p>
           </div>
 
           <span
@@ -537,9 +499,7 @@ export default function MyStorePage() {
       {editing && (
         <div className="space-y-5 rounded-xl border bg-card p-5">
           <div>
-            <h2 className="text-lg font-semibold">
-              Edit Store Information
-            </h2>
+            <h2 className="text-lg font-semibold">Edit Store Information</h2>
 
             <p className="mt-1 text-sm text-muted-foreground">
               Update your store profile and contact details.
@@ -553,9 +513,7 @@ export default function MyStorePage() {
               <input
                 type="text"
                 value={form.name}
-                onChange={(e) =>
-                  handleChange("name", e.target.value)
-                }
+                onChange={(e) => handleChange("name", e.target.value)}
                 className={inputClass}
                 placeholder="Enter store name"
                 maxLength={100}
@@ -568,9 +526,7 @@ export default function MyStorePage() {
               <input
                 type="tel"
                 value={form.phone}
-                onChange={(e) =>
-                  handleChange("phone", e.target.value)
-                }
+                onChange={(e) => handleChange("phone", e.target.value)}
                 className={inputClass}
                 placeholder="Enter phone number"
                 maxLength={20}
@@ -578,15 +534,11 @@ export default function MyStorePage() {
             </div>
 
             <div className="md:col-span-2">
-              <label className={labelClass}>
-                Store Description *
-              </label>
+              <label className={labelClass}>Store Description *</label>
 
               <textarea
                 value={form.description}
-                onChange={(e) =>
-                  handleChange("description", e.target.value)
-                }
+                onChange={(e) => handleChange("description", e.target.value)}
                 className={inputClass}
                 rows={4}
                 placeholder="Describe your store..."
@@ -600,9 +552,7 @@ export default function MyStorePage() {
               <input
                 type="url"
                 value={form.logo}
-                onChange={(e) =>
-                  handleChange("logo", e.target.value)
-                }
+                onChange={(e) => handleChange("logo", e.target.value)}
                 className={inputClass}
                 placeholder="https://example.com/logo.png"
               />
@@ -614,9 +564,7 @@ export default function MyStorePage() {
               <input
                 type="url"
                 value={form.banner}
-                onChange={(e) =>
-                  handleChange("banner", e.target.value)
-                }
+                onChange={(e) => handleChange("banner", e.target.value)}
                 className={inputClass}
                 placeholder="https://example.com/banner.jpg"
               />
@@ -628,9 +576,7 @@ export default function MyStorePage() {
               <input
                 type="email"
                 value={form.email}
-                onChange={(e) =>
-                  handleChange("email", e.target.value)
-                }
+                onChange={(e) => handleChange("email", e.target.value)}
                 className={inputClass}
                 placeholder="store@example.com"
               />
@@ -638,15 +584,11 @@ export default function MyStorePage() {
           </div>
 
           <div className="border-t pt-5">
-            <h3 className="mb-4 font-semibold">
-              Store Address
-            </h3>
+            <h3 className="mb-4 font-semibold">Store Address</h3>
 
             <div className="grid gap-5 md:grid-cols-2">
               <div className="md:col-span-2">
-                <label className={labelClass}>
-                  Street Address *
-                </label>
+                <label className={labelClass}>Street Address *</label>
 
                 <input
                   type="text"
@@ -665,27 +607,20 @@ export default function MyStorePage() {
                 <input
                   type="text"
                   value={form.address.city}
-                  onChange={(e) =>
-                    handleAddressChange("city", e.target.value)
-                  }
+                  onChange={(e) => handleAddressChange("city", e.target.value)}
                   className={inputClass}
                   placeholder="Enter city"
                 />
               </div>
 
               <div>
-                <label className={labelClass}>
-                  Postal Code
-                </label>
+                <label className={labelClass}>Postal Code</label>
 
                 <input
                   type="text"
                   value={form.address.postalCode}
                   onChange={(e) =>
-                    handleAddressChange(
-                      "postalCode",
-                      e.target.value
-                    )
+                    handleAddressChange("postalCode", e.target.value)
                   }
                   className={inputClass}
                   placeholder="Enter postal code"
@@ -753,9 +688,7 @@ export default function MyStorePage() {
       <div className="grid gap-5 lg:grid-cols-2">
         {/* Contact Information */}
         <div className="rounded-xl border bg-card p-5">
-          <h2 className="mb-5 font-semibold">
-            Contact Information
-          </h2>
+          <h2 className="mb-5 font-semibold">Contact Information</h2>
 
           <div className="space-y-5">
             <div className="flex items-start gap-3">
@@ -764,9 +697,7 @@ export default function MyStorePage() {
               </div>
 
               <div>
-                <p className="text-xs text-muted-foreground">
-                  Phone
-                </p>
+                <p className="text-xs text-muted-foreground">Phone</p>
 
                 <p className="mt-1 text-sm font-medium">
                   {store.phone || "Not provided"}
@@ -780,11 +711,9 @@ export default function MyStorePage() {
               </div>
 
               <div>
-                <p className="text-xs text-muted-foreground">
-                  Email
-                </p>
+                <p className="text-xs text-muted-foreground">Email</p>
 
-                <p className="mt-1 break-all text-sm font-medium">
+                <p className="mt-1 text-sm font-medium break-all">
                   {store.email || "Not provided"}
                 </p>
               </div>
@@ -796,13 +725,9 @@ export default function MyStorePage() {
               </div>
 
               <div>
-                <p className="text-xs text-muted-foreground">
-                  Store Slug
-                </p>
+                <p className="text-xs text-muted-foreground">Store Slug</p>
 
-                <p className="mt-1 text-sm font-medium">
-                  {store.slug}
-                </p>
+                <p className="mt-1 text-sm font-medium">{store.slug}</p>
               </div>
             </div>
           </div>
@@ -818,9 +743,7 @@ export default function MyStorePage() {
             </div>
 
             <div className="space-y-2 text-sm">
-              <p className="font-medium">
-                {store.address.street}
-              </p>
+              <p className="font-medium">{store.address.street}</p>
 
               <p className="text-muted-foreground">
                 {store.address.city}
@@ -829,9 +752,7 @@ export default function MyStorePage() {
                   : ""}
               </p>
 
-              <p className="text-muted-foreground">
-                {store.address.country}
-              </p>
+              <p className="text-muted-foreground">{store.address.country}</p>
             </div>
           </div>
         </div>
@@ -843,21 +764,15 @@ export default function MyStorePage() {
 
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
-            <p className="text-xs text-muted-foreground">
-              Store ID
-            </p>
+            <p className="text-xs text-muted-foreground">Store ID</p>
 
-            <p className="mt-1 break-all text-sm font-medium">
-              {store._id}
-            </p>
+            <p className="mt-1 text-sm font-medium break-all">{store._id}</p>
           </div>
 
           <div>
-            <p className="text-xs text-muted-foreground">
-              Manager ID
-            </p>
+            <p className="text-xs text-muted-foreground">Manager ID</p>
 
-            <p className="mt-1 break-all text-sm font-medium">
+            <p className="mt-1 text-sm font-medium break-all">
               {store.managerId || "Not assigned"}
             </p>
           </div>
@@ -891,17 +806,14 @@ export default function MyStorePage() {
         <Package className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
 
         <div>
-          <p className="text-sm font-semibold">
-            Store Profile Information
-          </p>
+          <p className="text-sm font-semibold">Store Profile Information</p>
 
           <p className="mt-1 text-xs leading-6 text-muted-foreground">
-            You can update your store profile, contact details and
-            address. Store ownership, slug and activation status
-            are managed separately.
+            You can update your store profile, contact details and address.
+            Store ownership, slug and activation status are managed separately.
           </p>
         </div>
       </div>
     </div>
-  );
+  )
 }

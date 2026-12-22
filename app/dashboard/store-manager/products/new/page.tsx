@@ -101,7 +101,7 @@ export default function NewManagerProductPage() {
 
         if (!newToken) {
           router.replace(
-            `/sign-in?callbackURL=${encodeURIComponent(
+            `/signIn?callbackURL=${encodeURIComponent(
               "/dashboard/store-manager/products/new"
             )}`
           );
@@ -121,7 +121,7 @@ export default function NewManagerProductPage() {
 
     if (!accessToken) {
       router.replace(
-        `/sign-in?callbackURL=${encodeURIComponent(
+        `/signIn?callbackURL=${encodeURIComponent(
           "/dashboard/store-manager/products/new"
         )}`
       );
@@ -262,7 +262,7 @@ export default function NewManagerProductPage() {
 
     if (!accessToken) {
       router.replace(
-        `/sign-in?callbackURL=${encodeURIComponent(
+        `/signIn?callbackURL=${encodeURIComponent(
           "/dashboard/store-manager/products/new"
         )}`
       );

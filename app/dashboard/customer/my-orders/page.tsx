@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
@@ -128,7 +128,6 @@ const formatDate = (date: string) =>
 
 export default function CustomerMyOrdersPage() {
   const router = useRouter();
-
   const { accessToken, isTokenLoading } = useJwt();
 
   const [orders, setOrders] = useState<Order[]>([]);
@@ -137,115 +136,242 @@ export default function CustomerMyOrdersPage() {
   const [activeFilter, setActiveFilter] =
     useState<FilterType>("all");
 
+  // Prevent duplicate verification in React Strict Mode.
+  const verificationRef = useRef<{
+    sessionId: string;
+    promise: Promise<void>;
+  } | null>(null);
 
-const fetchOrders = useCallback(
-  async (signal?: AbortSignal, showToast = false) => {
-    if (!accessToken) return;
+  // Fetch customer orders
+  const fetchOrders = useCallback(
+    async (signal?: AbortSignal, showToast = false) => {
+      if (!accessToken) return;
 
-    let toastId: string | undefined;
+      let toastId: string | undefined;
 
-    try {
-      if (showToast) {
-        toastId = toast.loading("Refreshing your orders...");
-      }
+      try {
+        if (showToast) {
+          toastId = toast.loading("Refreshing your orders...");
+        }
 
-      const response = await apiFetch("/api/orders/my-orders", {
-        method: "GET",
-        accessToken,
-        cache: "no-store",
-        signal,
-      });
+        const response = await apiFetch("/api/orders/my-orders", {
+          method: "GET",
+          accessToken,
+          cache: "no-store",
+          signal,
+        });
 
-      const result = await response.json();
+        const result = await response.json();
 
-      if (response.status === 401) {
-        toast.error("Your session has expired. Please login again.");
+        if (response.status === 401) {
+          toast.error(
+            "Your session has expired. Please login again."
+          );
 
-        router.replace(
-          `/sign-in?callbackURL=${encodeURIComponent(
-            "/dashboard/customer/my-orders"
-          )}`
+          router.replace(
+            `/signIn?callbackURL=${encodeURIComponent(
+              "/dashboard/customer/my-orders"
+            )}`
+          );
+          return;
+        }
+
+        if (response.status === 403) {
+          throw new Error(
+            result.message ||
+              "You do not have permission to view these orders."
+          );
+        }
+
+        if (!response.ok || !result.success) {
+          throw new Error(
+            result.message || "Failed to load your orders."
+          );
+        }
+
+        setOrders(
+          Array.isArray(result.data) ? result.data : []
         );
-        return;
-      }
 
-      if (response.status === 403) {
-        throw new Error(
-          result.message || "You do not have permission to view these orders."
+        setError("");
+
+        if (showToast) {
+          toast.success("Orders refreshed successfully.");
+        }
+      } catch (err) {
+        if (
+          err instanceof Error &&
+          err.name === "AbortError"
+        ) {
+          return;
+        }
+
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Something went wrong.";
+
+        setError(message);
+        toast.error(message);
+      } finally {
+        if (toastId) {
+          toast.dismiss(toastId);
+        }
+
+        if (!signal?.aborted) {
+          setLoading(false);
+        }
+      }
+    },
+    [accessToken, router]
+  );
+
+  // Verify Stripe payment after returning from Checkout.
+  const verifyPaymentFromUrl = useCallback(
+    async (sessionId: string) => {
+      if (!accessToken) return;
+
+      try {
+        const response = await apiFetch(
+          "/api/orders/verify-payment",
+          {
+            method: "POST",
+            accessToken,
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              sessionId,
+            }),
+          }
+        );
+
+        const result = await response.json();
+
+        if (response.status === 401) {
+          toast.error(
+            "Your session has expired. Please login again."
+          );
+
+          router.replace(
+            `/signIn?callbackURL=${encodeURIComponent(
+              "/dashboard/customer/my-orders"
+            )}`
+          );
+          return;
+        }
+
+        if (!response.ok || !result.success) {
+          throw new Error(
+            result.message || "Payment verification failed."
+          );
+        }
+
+        if (result.data?.paymentStatus === "paid") {
+          toast.success("Stripe payment verified successfully!");
+        } else {
+          toast(
+            "Payment is not confirmed yet. Your orders will update after payment confirmation.",
+            { icon: "⏳", duration: 5000 }
+          );
+        }
+      } catch (err) {
+        const message =
+          err instanceof Error
+            ? err.message
+            : "Payment verification failed.";
+
+        toast.error(message);
+      } finally {
+        // Remove payment parameters to avoid verification on refresh.
+        const url = new URL(window.location.href);
+
+        url.searchParams.delete("payment");
+        url.searchParams.delete("session_id");
+
+        window.history.replaceState(
+          {},
+          "",
+          `${url.pathname}${url.search}${url.hash}`
         );
       }
+    },
+    [accessToken, router]
+  );
 
-      if (!response.ok || !result.success) {
-        throw new Error(
-          result.message || "Failed to load your orders."
-        );
-      }
+  // Initial load and Stripe return handling
+  useEffect(() => {
+    if (isTokenLoading) return;
 
-      setOrders(
-        Array.isArray(result.data) ? result.data : []
+    if (!accessToken) {
+      router.replace(
+        `/signIn?callbackURL=${encodeURIComponent(
+          "/dashboard/customer/my-orders"
+        )}`
       );
+      return;
+    }
 
+    const controller = new AbortController();
+
+    const loadOrders = async () => {
+      setLoading(true);
       setError("");
 
-      if (showToast) {
-        toast.success("Orders refreshed successfully.");
+      const params = new URLSearchParams(
+        window.location.search
+      );
+
+      const payment = params.get("payment");
+      const sessionId = params.get("session_id");
+
+      if (payment === "success" && sessionId) {
+        let verificationPromise: Promise<void>;
+
+        if (
+          verificationRef.current?.sessionId === sessionId
+        ) {
+          verificationPromise =
+            verificationRef.current.promise;
+        } else {
+          verificationPromise = verifyPaymentFromUrl(sessionId);
+
+          verificationRef.current = {
+            sessionId,
+            promise: verificationPromise,
+          };
+        }
+
+        await verificationPromise;
+      } else if (payment === "cancelled") {
+        toast("Stripe checkout was cancelled.", {
+          icon: "ℹ️",
+        });
+
+        window.history.replaceState(
+          {},
+          "",
+          window.location.pathname
+        );
       }
-    } catch (err) {
-      if (
-        err instanceof Error &&
-        err.name === "AbortError"
-      ) {
-        return;
+
+      if (!controller.signal.aborted) {
+        await fetchOrders(controller.signal);
       }
+    };
 
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Something went wrong.";
+    void loadOrders();
 
-      setError(message);
-      toast.error(message);
-    } finally {
-      if (toastId) {
-        toast.dismiss(toastId);
-      }
-
-      if (!signal?.aborted) {
-        setLoading(false);
-      }
-    }
-  },
-  [accessToken, router]
-);
-
-useEffect(() => {
-  if (isTokenLoading) return;
-
-  if (!accessToken) {
-    router.replace(
-      `/sign-in?callbackURL=${encodeURIComponent(
-        "/dashboard/customer/my-orders"
-      )}`
-    );
-    return;
-  }
-
-  const controller = new AbortController();
-
-  const loadOrders = async () => {
-    setLoading(true);
-    setError("");
-
-    await fetchOrders(controller.signal);
-  };
-
-  void loadOrders();
-
-  return () => {
-    controller.abort();
-  };
-}, [accessToken, isTokenLoading, fetchOrders, router]);
-
+    return () => {
+      controller.abort();
+    };
+  }, [
+    accessToken,
+    isTokenLoading,
+    router,
+    fetchOrders,
+    verifyPaymentFromUrl,
+  ]);
 
   const handleRefresh = () => {
     void fetchOrders(undefined, true);
@@ -399,7 +525,7 @@ useEffect(() => {
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
             <div className="flex items-center justify-between">
               <p className="text-sm font-medium text-slate-500">
-                COD Order Value
+                Paid / COD Order Value
               </p>
               <div className="rounded-xl bg-purple-50 p-3">
                 <Package className="text-purple-600" size={22} />
@@ -556,7 +682,15 @@ useEffect(() => {
 
                       <p className="text-sm text-slate-500">
                         Payment Status:{" "}
-                        <span className="font-semibold capitalize text-slate-700">
+                        <span
+                          className={`font-semibold capitalize ${
+                            order.paymentStatus === "paid"
+                              ? "text-emerald-600"
+                              : order.paymentStatus === "failed"
+                                ? "text-red-600"
+                                : "text-amber-600"
+                          }`}
+                        >
                           {order.paymentStatus}
                         </span>
                       </p>

@@ -69,7 +69,7 @@ export default function EditManagerProductPage() {
 
         if (!newToken) {
           router.replace(
-            `/sign-in?callbackURL=${encodeURIComponent(
+            `/signIn?callbackURL=${encodeURIComponent(
               `/dashboard/store-manager/products/${productId}/edit`
             )}`
           );
@@ -89,7 +89,7 @@ export default function EditManagerProductPage() {
 
     if (!accessToken) {
       router.replace(
-        `/sign-in?callbackURL=${encodeURIComponent(
+        `/signIn?callbackURL=${encodeURIComponent(
           `/dashboard/store-manager/products/${productId}/edit`
         )}`
       );

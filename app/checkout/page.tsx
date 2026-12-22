@@ -97,7 +97,7 @@ export default function CheckoutPage() {
 
     if (!accessToken) {
       router.replace(
-        `/sign-in?callbackURL=${encodeURIComponent("/checkout")}`
+        `/signIn?callbackURL=${encodeURIComponent("/checkout")}`
       );
       return;
     }
@@ -121,7 +121,7 @@ export default function CheckoutPage() {
 
           if (!newToken) {
             router.replace(
-              `/sign-in?callbackURL=${encodeURIComponent("/checkout")}`
+              `/signIn?callbackURL=${encodeURIComponent("/checkout")}`
             );
             return;
           }
@@ -138,7 +138,7 @@ export default function CheckoutPage() {
 
         if (response.status === 401) {
           router.replace(
-            `/sign-in?callbackURL=${encodeURIComponent("/checkout")}`
+            `/signIn?callbackURL=${encodeURIComponent("/checkout")}`
           );
           return;
         }
@@ -211,7 +211,7 @@ export default function CheckoutPage() {
 
     if (!accessToken) {
       router.push(
-        `/sign-in?callbackURL=${encodeURIComponent("/checkout")}`
+        `/signIn?callbackURL=${encodeURIComponent("/checkout")}`
       );
       return;
     }
@@ -243,7 +243,7 @@ export default function CheckoutPage() {
 
         if (!newToken) {
           router.push(
-            `/sign-in?callbackURL=${encodeURIComponent("/checkout")}`
+            `/signIn?callbackURL=${encodeURIComponent("/checkout")}`
           );
           return;
         }
@@ -254,7 +254,7 @@ export default function CheckoutPage() {
 
       if (response.status === 401) {
         router.push(
-          `/sign-in?callbackURL=${encodeURIComponent("/checkout")}`
+          `/signIn?callbackURL=${encodeURIComponent("/checkout")}`
         );
         return;
       }

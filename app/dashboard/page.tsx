@@ -24,7 +24,7 @@ export default function DashboardRedirectPage() {
 
     // User is not logged in
     if (!session) {
-      router.replace("/sign-in?callbackURL=/dashboard");
+      router.replace("/signIn?callbackURL=/dashboard");
       return;
     }
 

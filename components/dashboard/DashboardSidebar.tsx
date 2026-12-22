@@ -1,3 +1,4 @@
+
 "use client"
 
 import Link from "next/link"
@@ -19,6 +20,7 @@ import {
   BarChart3,
   UserPlus,
   FileText,
+  Bot,
 } from "lucide-react"
 
 import type { LucideIcon } from "lucide-react"
@@ -37,20 +39,74 @@ interface SessionUser {
 
 const dashboardMenus: Record<UserRole, MenuItem[]> = {
   admin: [
-    { title: "Users", href: "/dashboard/admin/users", icon: Users },
-    { title: "Stores", href: "/dashboard/admin/stores", icon: Store },
-    { title: "Categories", href: "/dashboard/admin/categories", icon: Tags },
-    { title: "Products", href: "/dashboard/admin/products", icon: Package },
-    { title: "Orders", href: "/dashboard/admin/orders", icon: ClipboardList },
-    { title: "Payments", href: "/dashboard/admin/payments", icon: CreditCard },
+    {
+      title: "Users",
+      href: "/dashboard/admin/users",
+      icon: Users,
+    },
+    {
+      title: "Stores",
+      href: "/dashboard/admin/stores",
+      icon: Store,
+    },
+    {
+      title: "Categories",
+      href: "/dashboard/admin/categories",
+      icon: Tags,
+    },
+    {
+      title: "Products",
+      href: "/dashboard/admin/products",
+      icon: Package,
+    },
+    {
+      title: "Orders",
+      href: "/dashboard/admin/orders",
+      icon: ClipboardList,
+    },
+    {
+      title: "Payments",
+      href: "/dashboard/admin/payments",
+      icon: CreditCard,
+    },
+    {
+      title: "AI Assistant",
+      href: "/dashboard/admin/ai-assistant",
+      icon: Bot,
+    },
   ],
 
   store_manager: [
-    { title: "My Store", href: "/dashboard/store-manager/my-store", icon: Store },
-    { title: "Products", href: "/dashboard/store-manager/products", icon: Package },
-    { title: "Orders", href: "/dashboard/store-manager/orders", icon: ClipboardList },
-    { title: "Sales", href: "/dashboard/store-manager/sales", icon: BarChart3 },
-    { title: "Delivery", href: "/dashboard/store-manager/delivery", icon: Truck },
+    {
+      title: "My Store",
+      href: "/dashboard/store-manager/my-store",
+      icon: Store,
+    },
+    {
+      title: "Products",
+      href: "/dashboard/store-manager/products",
+      icon: Package,
+    },
+    {
+      title: "Orders",
+      href: "/dashboard/store-manager/orders",
+      icon: ClipboardList,
+    },
+    {
+      title: "Sales",
+      href: "/dashboard/store-manager/sales",
+      icon: BarChart3,
+    },
+    {
+      title: "Delivery",
+      href: "/dashboard/store-manager/delivery",
+      icon: Truck,
+    },
+    {
+      title: "AI Assistant",
+      href: "/dashboard/store-manager/ai-assistant",
+      icon: Bot,
+    },
   ],
 
   customer: [
@@ -73,6 +129,11 @@ const dashboardMenus: Record<UserRole, MenuItem[]> = {
       title: "My Profile",
       href: "/dashboard/customer/profile",
       icon: UserRound,
+    },
+    {
+      title: "AI Assistant",
+      href: "/ai-assistant",
+      icon: Bot,
     },
     {
       title: "Apply for Store Manager",
@@ -101,12 +162,15 @@ const roleLabels: Record<UserRole, string> = {
 
 export default function DashboardSidebar() {
   const pathname = usePathname()
+
   const { data: session, isPending } = authClient.useSession()
 
   if (isPending) {
     return (
       <aside className="hidden w-64 shrink-0 border-r bg-white p-5 lg:block">
-        <p className="text-sm text-muted-foreground">Loading menu...</p>
+        <p className="text-sm text-muted-foreground">
+          Loading menu...
+        </p>
       </aside>
     )
   }
@@ -116,6 +180,7 @@ export default function DashboardSidebar() {
   }
 
   const user = session.user as typeof session.user & SessionUser
+
   const userRole = user.role
 
   const role: UserRole =
@@ -131,7 +196,8 @@ export default function DashboardSidebar() {
   const isActive = (href: string) => {
     return (
       pathname === href ||
-      (href !== "/dashboard" && pathname.startsWith(`${href}/`))
+      (href !== "/dashboard" &&
+        pathname.startsWith(`${href}/`))
     )
   }
 
@@ -160,7 +226,9 @@ export default function DashboardSidebar() {
       {/* Desktop Sidebar */}
       <aside className="sticky top-0 hidden h-dvh w-64 shrink-0 flex-col border-r border-slate-200 bg-white lg:flex">
         <div className="border-b p-5">
-          <h2 className="text-xl font-bold text-green-700">GreenBasket</h2>
+          <h2 className="text-xl font-bold text-green-700">
+            GreenBasket
+          </h2>
 
           <p className="mt-1 text-xs text-muted-foreground">
             {roleLabel} Dashboard
@@ -181,8 +249,13 @@ export default function DashboardSidebar() {
       {/* Mobile Navigation */}
       <div className="w-full border-b border-slate-200 bg-white p-3 sm:p-4 lg:hidden">
         <div className="mb-3">
-          <h2 className="font-bold text-green-700">GreenBasket Dashboard</h2>
-          <p className="text-xs text-muted-foreground">{roleLabel}</p>
+          <h2 className="font-bold text-green-700">
+            GreenBasket Dashboard
+          </h2>
+
+          <p className="text-xs text-muted-foreground">
+            {roleLabel}
+          </p>
         </div>
 
         <nav className="scrollbar-hide flex gap-2 overflow-x-auto pb-2">

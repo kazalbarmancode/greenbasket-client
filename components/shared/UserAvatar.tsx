@@ -49,19 +49,34 @@ export default function UserAvatar({
     .slice(0, 2)
     .toUpperCase();
 
-  // Role-based Dashboard
+  // Role-based Dashboard Routes
   const dashboardRoutes: Record<string, string> = {
     admin: "/dashboard/admin",
-    store_manager: "/dashboard/manager",
+    store_manager: "/dashboard/store-manager",
     customer: "/dashboard/customer",
   };
 
   const dashboardHref =
     dashboardRoutes[role] || "/dashboard";
 
+  // Role-based Profile Routes
+  const profileHref =
+    role === "admin"
+      ? "/dashboard/admin"
+      : role === "store_manager"
+        ? "/dashboard/store-manager/my-store"
+        : "/dashboard/customer/profile";
+
+  // Role-based Settings Routes
+  const settingsHref =
+    role === "admin"
+      ? "/dashboard/admin"
+      : role === "store_manager"
+        ? "/dashboard/store-manager/my-store"
+        : "/dashboard/customer/profile";
+
   return (
     <DropdownMenu>
-      {/* Only Avatar in Navbar */}
       <DropdownMenuTrigger
         aria-label="Open user menu"
         className="rounded-full border border-green-100 p-0.5 transition hover:ring-2 hover:ring-green-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-green-500"
@@ -79,7 +94,6 @@ export default function UserAvatar({
       </DropdownMenuTrigger>
 
       <DropdownMenuContent align="end" className="w-60">
-
         {/* User Information */}
         <div className="px-3 py-2">
           <p className="font-semibold text-gray-900">
@@ -91,15 +105,16 @@ export default function UserAvatar({
           </p>
 
           <p className="mt-1 text-xs font-semibold capitalize text-green-700">
-            {role.replace("_", " ")}
+            {role.replaceAll("_", " ")}
           </p>
         </div>
 
         <DropdownMenuSeparator />
 
-        {/* Role-based Dashboard */}
+        {/* Dashboard */}
         <DropdownMenuItem
           onClick={() => router.push(dashboardHref)}
+          className="cursor-pointer"
         >
           <LayoutDashboard className="mr-2 h-4 w-4" />
           Dashboard
@@ -107,7 +122,8 @@ export default function UserAvatar({
 
         {/* Profile */}
         <DropdownMenuItem
-          onClick={() => router.push("/dashboard/customer/profile")}
+          onClick={() => router.push(profileHref)}
+          className="cursor-pointer"
         >
           <User className="mr-2 h-4 w-4" />
           My Profile
@@ -115,7 +131,8 @@ export default function UserAvatar({
 
         {/* Settings */}
         <DropdownMenuItem
-          onClick={() => router.push("/dashboard/customer/settings")}
+          onClick={() => router.push(settingsHref)}
+          className="cursor-pointer"
         >
           <Settings className="mr-2 h-4 w-4" />
           Settings
@@ -131,7 +148,6 @@ export default function UserAvatar({
           <LogOut className="mr-2 h-4 w-4" />
           Sign Out
         </DropdownMenuItem>
-
       </DropdownMenuContent>
     </DropdownMenu>
   );

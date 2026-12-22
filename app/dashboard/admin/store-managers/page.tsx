@@ -143,7 +143,7 @@ export default function AdminStoreManagersPage() {
 
     if (!session) {
       router.replace(
-        `/sign-in?callbackURL=${encodeURIComponent(
+        `/signIn?callbackURL=${encodeURIComponent(
           "/dashboard/admin/store-managers",
         )}`,
       );

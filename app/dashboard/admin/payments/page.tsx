@@ -166,7 +166,7 @@ export default function AdminPaymentsPage() {
         toast.error("Your session has expired. Please login again.");
 
         router.replace(
-          `/sign-in?callbackURL=${encodeURIComponent(
+          `/signIn?callbackURL=${encodeURIComponent(
             "/dashboard/admin/payments"
           )}`
         );
@@ -188,7 +188,7 @@ export default function AdminPaymentsPage() {
           toast.error("Your session has expired. Please login again.");
 
           router.replace(
-            `/sign-in?callbackURL=${encodeURIComponent(
+            `/signIn?callbackURL=${encodeURIComponent(
               "/dashboard/admin/payments"
             )}`
           );
@@ -205,7 +205,7 @@ export default function AdminPaymentsPage() {
 
       if (response.status === 401) {
         router.replace(
-          `/sign-in?callbackURL=${encodeURIComponent(
+          `/signIn?callbackURL=${encodeURIComponent(
             "/dashboard/admin/payments"
           )}`
         );
@@ -283,7 +283,7 @@ export default function AdminPaymentsPage() {
 
     if (!session?.user) {
       router.replace(
-        `/sign-in?callbackURL=${encodeURIComponent(
+        `/signIn?callbackURL=${encodeURIComponent(
           "/dashboard/admin/payments"
         )}`
       );

@@ -157,7 +157,7 @@ export default function CustomerOrderDetailsPage() {
           toast.error("Your session has expired. Please login again.");
 
           router.replace(
-            `/sign-in?callbackURL=${encodeURIComponent(
+            `/signIn?callbackURL=${encodeURIComponent(
               `/dashboard/customer/my-orders/${orderId}`
             )}`
           );
@@ -215,7 +215,7 @@ useEffect(() => {
 
   if (!accessToken) {
     router.replace(
-      `/sign-in?callbackURL=${encodeURIComponent(
+      `/signIn?callbackURL=${encodeURIComponent(
         `/dashboard/customer/my-orders/${orderId}`
       )}`
     );

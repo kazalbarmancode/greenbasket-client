@@ -175,7 +175,7 @@ export default function AdminCategoriesPage() {
         message.toLowerCase().includes("authentication")
       ) {
         router.replace(
-          `/sign-in?callbackURL=${encodeURIComponent(
+          `/signIn?callbackURL=${encodeURIComponent(
             "/dashboard/admin/categories"
           )}`
         );
@@ -192,7 +192,7 @@ export default function AdminCategoriesPage() {
 
     if (!session) {
       router.replace(
-        `/sign-in?callbackURL=${encodeURIComponent(
+        `/signIn?callbackURL=${encodeURIComponent(
           "/dashboard/admin/categories"
         )}`
       );
