@@ -62,7 +62,7 @@ export default function UserAvatar({
   // Role-based Profile Routes
   const profileHref =
     role === "admin"
-      ? "/dashboard/admin"
+      ? "/dashboard/admin/profile"
       : role === "store_manager"
         ? "/dashboard/store-manager/my-store"
         : "/dashboard/customer/profile";
@@ -70,7 +70,7 @@ export default function UserAvatar({
   // Role-based Settings Routes
   const settingsHref =
     role === "admin"
-      ? "/dashboard/admin"
+      ? "/dashboard/admin/profile"
       : role === "store_manager"
         ? "/dashboard/store-manager/my-store"
         : "/dashboard/customer/profile";

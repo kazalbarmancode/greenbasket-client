@@ -40,6 +40,11 @@ interface SessionUser {
 const dashboardMenus: Record<UserRole, MenuItem[]> = {
   admin: [
     {
+  title: "My Profile",
+  href: "/dashboard/admin/profile",
+  icon: UserRound,
+},
+    {
       title: "Users",
       href: "/dashboard/admin/users",
       icon: Users,
