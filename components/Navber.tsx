@@ -1,133 +1,130 @@
-"use client";
+"use client"
 
-import Link from "next/link";
-import Image from "next/image";
-import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Menu, X, ShoppingCart, Search } from "lucide-react";
+import Link from "next/link"
+import Image from "next/image"
+import { useCallback, useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
+import { Menu, X, ShoppingCart, Search } from "lucide-react"
 
-import { authClient } from "@/lib/auth-client";
-import UserAvatar from "./shared/UserAvatar";
+import { authClient } from "@/lib/auth-client"
+import UserAvatar from "./shared/UserAvatar"
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
-const CART_URL = "/dashboard/customer/cart";
+const API_URL = process.env.NEXT_PUBLIC_API_URL
+const CART_URL = "/dashboard/customer/cart"
 
 export default function Navbar() {
-  const [isOpen, setIsOpen] = useState(false);
-  const [cartCount, setCartCount] = useState(0);
+  const [isOpen, setIsOpen] = useState(false)
+  const [cartCount, setCartCount] = useState(0)
 
-  const router = useRouter();
+  const router = useRouter()
 
-  const { data: session, isPending } = authClient.useSession();
+  const { data: session, isPending } = authClient.useSession()
 
-  const user = session?.user;
-  const userId = user?.id;
+  const user = session?.user
+  const userId = user?.id
 
-  const userName = user?.name || "User";
-  const userEmail = user?.email || "";
-  const userImage = user?.image || "";
+  const userName = user?.name || "User"
+  const userEmail = user?.email || ""
+  const userImage = user?.image || ""
 
-  const userRole =
-    (user as typeof user & { role?: string })?.role || "customer";
+  const userRole = (user as typeof user & { role?: string })?.role || "customer"
 
-  const isCustomer = Boolean(user && userRole === "customer");
-// Fetch cart count
-const fetchCartCount = useCallback(async () => {
-  if (isPending || !userId || userRole !== "customer") {
-    setCartCount(0);
-    return;
-  }
-
-  if (!API_URL) {
-    console.error("NEXT_PUBLIC_API_URL is not configured.");
-    return;
-  }
-
-  try {
-    const response = await fetch(`${API_URL}/api/cart/count`, {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
-    });
-
-    const responseText = await response.text();
-
-    // Unauthorized or blocked user
-    if (response.status === 401 || response.status === 403) {
-      setCartCount(0);
-      return;
+  const isCustomer = Boolean(user && userRole === "customer")
+  // Fetch cart count
+  const fetchCartCount = useCallback(async () => {
+    if (isPending || !userId || userRole !== "customer") {
+      setCartCount(0)
+      return
     }
 
-    if (!response.ok) {
-      console.error("Cart Count API Error:", {
-        status: response.status,
-        response: responseText,
-      });
-      return;
+    if (!API_URL) {
+      console.error("NEXT_PUBLIC_API_URL is not configured.")
+      return
     }
-
-    let result;
 
     try {
-      result = JSON.parse(responseText);
-    } catch {
-      console.error("Invalid Cart Count API response:", responseText);
-      return;
-    }
+      const response = await fetch(`${API_URL}/api/cart/count`, {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      })
 
-    if (result.success) {
-      setCartCount(
-        Math.max(0, Number(result.data?.totalItems) || 0)
-      );
-    } else {
-      setCartCount(0);
+      const responseText = await response.text()
+
+      // Unauthorized or blocked user
+      if (response.status === 401 || response.status === 403) {
+        setCartCount(0)
+        return
+      }
+
+      if (!response.ok) {
+        console.error("Cart Count API Error:", {
+          status: response.status,
+          response: responseText,
+        })
+        return
+      }
+
+      let result
+
+      try {
+        result = JSON.parse(responseText)
+      } catch {
+        console.error("Invalid Cart Count API response:", responseText)
+        return
+      }
+
+      if (result.success) {
+        setCartCount(Math.max(0, Number(result.data?.totalItems) || 0))
+      } else {
+        setCartCount(0)
+      }
+    } catch (error) {
+      console.error("Failed to fetch cart count:", error)
     }
-  } catch (error) {
-    console.error("Failed to fetch cart count:", error);
-  }
-}, [userId, userRole, isPending]);
+  }, [userId, userRole, isPending])
 
   // Cart count effect
   useEffect(() => {
     if (isPending || !userId || userRole !== "customer") {
-      return;
+      return
     }
 
     const timer = window.setTimeout(() => {
-      void fetchCartCount();
-    }, 0);
+      void fetchCartCount()
+    }, 0)
 
     const handleCartUpdate = () => {
-      void fetchCartCount();
-    };
+      void fetchCartCount()
+    }
 
-    window.addEventListener("cart-updated", handleCartUpdate);
+    window.addEventListener("cart-updated", handleCartUpdate)
 
     return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("cart-updated", handleCartUpdate);
-    };
-  }, [fetchCartCount, userId, userRole, isPending]);
+      window.clearTimeout(timer)
+      window.removeEventListener("cart-updated", handleCartUpdate)
+    }
+  }, [fetchCartCount, userId, userRole, isPending])
 
   // Logout
   const handleLogout = async () => {
     try {
-      await authClient.signOut();
+      await authClient.signOut()
 
-      setCartCount(0);
-      setIsOpen(false);
+      setCartCount(0)
+      setIsOpen(false)
 
-      router.replace("/");
-      router.refresh();
+      router.replace("/")
+      router.refresh()
     } catch (error) {
-      console.error("Logout failed:", error);
+      console.error("Logout failed:", error)
     }
-  };
+  }
 
   // Close mobile menu
   const closeMobileMenu = () => {
-    setIsOpen(false);
-  };
+    setIsOpen(false)
+  }
 
   // User avatar
   const renderUserAvatar = () => (
@@ -138,35 +135,29 @@ const fetchCartCount = useCallback(async () => {
       role={userRole}
       onLogout={handleLogout}
     />
-  );
+  )
 
   return (
     <header className="sticky top-0 z-50 w-full border-b border-slate-200 bg-white/95 backdrop-blur-md">
       <div className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-
-        {/* Logo */}
         <Link
           href="/"
           onClick={closeMobileMenu}
-          className="flex shrink-0 items-center gap-2"
+          aria-label="GreenBasket Home"
+          className="flex shrink-0 items-center gap-2.5"
         >
           <Image
             src="/images/logo.png"
-            alt="GreenBasket"
-            width={45}
-            height={45}
+            alt="GreenBasket Logo"
+            width={64}
+            height={64}
             priority
-            className="h-10 w-10 object-contain"
+            className="h-16 w-16 object-contain"
           />
-
-          <span className="text-xl font-extrabold tracking-tight text-green-700 sm:text-2xl">
-            GreenBasket
-          </span>
         </Link>
 
         {/* Desktop Navigation */}
         <nav className="hidden items-center gap-6 lg:flex">
-
           {/* Home */}
           <Link
             href="/"
@@ -193,7 +184,6 @@ const fetchCartCount = useCallback(async () => {
             Shop
           </Link>
 
-
           <Link
             href="/offers"
             className="text-sm font-semibold text-slate-600 transition-colors hover:text-green-700"
@@ -211,7 +201,6 @@ const fetchCartCount = useCallback(async () => {
 
         {/* Desktop Actions */}
         <div className="hidden items-center gap-3 lg:flex">
-
           {/* Search */}
           <Link
             href="/shop"
@@ -231,7 +220,7 @@ const fetchCartCount = useCallback(async () => {
               <ShoppingCart size={21} />
 
               {cartCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-green-600 px-1 text-[10px] font-bold text-white">
+                <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-green-600 px-1 text-[10px] font-bold text-white">
                   {cartCount > 99 ? "99+" : cartCount}
                 </span>
               )}
@@ -264,7 +253,6 @@ const fetchCartCount = useCallback(async () => {
 
         {/* Mobile Actions */}
         <div className="flex items-center gap-2 lg:hidden">
-
           {/* Mobile Cart */}
           {!isPending && isCustomer && (
             <Link
@@ -275,7 +263,7 @@ const fetchCartCount = useCallback(async () => {
               <ShoppingCart size={21} />
 
               {cartCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-green-600 px-1 text-[10px] font-bold text-white">
+                <span className="absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-green-600 px-1 text-[10px] font-bold text-white">
                   {cartCount > 99 ? "99+" : cartCount}
                 </span>
               )}
@@ -298,9 +286,7 @@ const fetchCartCount = useCallback(async () => {
       {/* Mobile Menu */}
       {isOpen && (
         <div className="border-t border-slate-200 bg-white px-4 py-5 shadow-lg lg:hidden">
-
           <nav className="flex flex-col gap-1">
-
             {/* Home */}
             <Link
               href="/"
@@ -353,9 +339,7 @@ const fetchCartCount = useCallback(async () => {
           {isPending ? (
             <div className="h-10 animate-pulse rounded-lg bg-slate-100" />
           ) : user ? (
-            <div className="flex flex-col gap-4">
-              {renderUserAvatar()}
-            </div>
+            <div className="flex flex-col gap-4">{renderUserAvatar()}</div>
           ) : (
             <div className="flex flex-col gap-3">
               <Link
@@ -378,7 +362,5 @@ const fetchCartCount = useCallback(async () => {
         </div>
       )}
     </header>
-  );
+  )
 }
-
-

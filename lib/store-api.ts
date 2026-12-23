@@ -3,6 +3,10 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
 import { apiFetch } from "@/lib/api-fetch";
 
+// =========================================
+// Store Types
+// =========================================
+
 export interface Store {
   _id: string;
   name: string;
@@ -40,6 +44,31 @@ export interface StoreInput {
   phone: string;
   email?: string;
 }
+
+// =========================================
+// Store Manager Types
+// =========================================
+
+export interface StoreManager {
+  _id: string;
+  name: string;
+  email: string;
+  role: "store_manager";
+  image?: string;
+  phoneNumber?: string;
+  createdAt: string;
+}
+
+interface StoreManagersResponse {
+  success: boolean;
+  message: string;
+  total: number;
+  users: StoreManager[];
+}
+
+// =========================================
+// API Response
+// =========================================
 
 interface ApiResponse<T> {
   success: boolean;
@@ -154,6 +183,37 @@ export const activateStore = (storeId: string) =>
   storeRequest<{ message: string }>(`/${storeId}/activate`, {
     method: "PATCH",
   });
+
+// =========================================
+// Available Store Managers (Admin)
+// =========================================
+
+export const getAvailableStoreManagers = async (): Promise<
+  StoreManager[]
+> => {
+  if (!API_URL) {
+    throw new Error("NEXT_PUBLIC_API_URL is not configured.");
+  }
+
+  const response = await fetch(
+    `${API_URL}/api/users/store-managers`,
+    {
+      method: "GET",
+      credentials: "include",
+      cache: "no-store",
+    }
+  );
+
+  const result = (await response.json()) as StoreManagersResponse;
+
+  if (!response.ok || !result.success) {
+    throw new Error(
+      result.message || "Failed to fetch store managers."
+    );
+  }
+
+  return result.users;
+};
 
 // =========================================
 // Store Manager APIs (JWT Protected)

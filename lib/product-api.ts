@@ -158,38 +158,25 @@ export async function getFeaturedProducts(): Promise<Product[]> {
 // ===============================
 // Public: Active Products Only
 // ===============================
-
 export async function getAllProducts(
-  params: ProductQueryParams = {}
-): Promise<ProductsResponse> {
+  params?: ProductQueryParams,
+  options?: RequestInit
+) {
   const query = buildProductQuery(params);
 
   const response = await fetch(
     `${getApiUrl()}/api/products?${query}`,
     {
-      cache: "no-store",
+      ...options,
     }
   );
 
-  const result = await response.json();
-
-  if (!response.ok || !result.success) {
-    throw new Error(
-      result.message ||
-        `Products API failed with status ${response.status}`
-    );
+  if (!response.ok) {
+    throw new Error("Failed to fetch products");
   }
 
-  if (!Array.isArray(result.data) || !result.pagination) {
-    throw new Error("Invalid Products API response structure");
-  }
-
-  return result as ProductsResponse;
+  return response.json();
 }
-
-// ===============================
-// Admin: All Products Including Inactive
-// ===============================
 
 export async function getAdminProducts(
   params: ProductQueryParams = {}

@@ -25,7 +25,7 @@ let products: Product[] = [];  let errorMessage = "";
     });
 
     products = response.data.filter(
-      (product) =>
+      (product: Product) =>
         product.discountPrice != null &&
         product.discountPrice > 0 &&
         product.discountPrice < product.price

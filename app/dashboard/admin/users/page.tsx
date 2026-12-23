@@ -14,6 +14,8 @@ import {
   Trash2,
   ChevronLeft,
   ChevronRight,
+  Copy,
+  Check,
 } from "lucide-react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
@@ -46,6 +48,7 @@ export default function AdminUsersPage() {
   const [roleFilter, setRoleFilter] = useState("all");
   const [updatingId, setUpdatingId] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
+  const [copiedUserId, setCopiedUserId] = useState("");
 
   // Fetch Users
   const fetchUsers = useCallback(async () => {
@@ -125,6 +128,23 @@ export default function AdminUsersPage() {
     };
   }, []);
 
+  // Copy User ID
+  const handleCopyUserId = async (userId: string) => {
+    try {
+      await navigator.clipboard.writeText(userId);
+
+      setCopiedUserId(userId);
+
+      window.setTimeout(() => {
+        setCopiedUserId((current) =>
+          current === userId ? "" : current
+        );
+      }, 2000);
+    } catch {
+      setError("Failed to copy User ID.");
+    }
+  };
+
   // Search and Role Filter
   const filteredUsers = useMemo(() => {
     const searchValue = search.trim().toLowerCase();
@@ -132,7 +152,8 @@ export default function AdminUsersPage() {
     return users.filter((user) => {
       const matchesSearch =
         (user.name || "").toLowerCase().includes(searchValue) ||
-        (user.email || "").toLowerCase().includes(searchValue);
+        (user.email || "").toLowerCase().includes(searchValue) ||
+        user._id.toLowerCase().includes(searchValue);
 
       const matchesRole =
         roleFilter === "all" || user.role === roleFilter;
@@ -404,7 +425,7 @@ export default function AdminUsersPage() {
             />
             <input
               type="text"
-              placeholder="Search by name or email..."
+              placeholder="Search by name, email or User ID..."
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
@@ -425,6 +446,7 @@ export default function AdminUsersPage() {
             <option value="all">All Roles</option>
             <option value="customer">Customer</option>
             <option value="store_manager">Store Manager</option>
+            <option value="admin">Admin</option>
           </select>
         </div>
 
@@ -435,7 +457,7 @@ export default function AdminUsersPage() {
               Registered Users
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Showing {startItem} to {endItem} of {totalUsers} users
+              Showing {startItem} to {endItem} of {filteredUsers.length} users
               {filteredUsers.length !== totalUsers &&
                 ` (${filteredUsers.length} filtered)`}
             </p>
@@ -459,10 +481,11 @@ export default function AdminUsersPage() {
           ) : (
             <>
               <div className="overflow-x-auto">
-                <table className="w-full min-w-212.5 text-left text-sm">
+                <table className="w-full min-w-262.5 text-left text-sm">
                   <thead className="bg-slate-50 text-xs uppercase text-slate-500">
                     <tr>
                       <th className="px-5 py-4 font-semibold">User</th>
+                      <th className="px-5 py-4 font-semibold">User ID</th>
                       <th className="px-5 py-4 font-semibold">Role</th>
                       <th className="px-5 py-4 font-semibold">Status</th>
                       <th className="px-5 py-4 font-semibold">Joined</th>
@@ -500,6 +523,37 @@ export default function AdminUsersPage() {
                                 {user.email || "No email"}
                               </p>
                             </div>
+                          </div>
+                        </td>
+
+                        {/* User ID with Copy */}
+                        <td className="px-5 py-4">
+                          <div className="flex items-center gap-2">
+                            <span
+                              title={user._id}
+                              className="max-w-36 truncate font-mono text-xs text-slate-600"
+                            >
+                              {user._id}
+                            </span>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleCopyUserId(user._id)
+                              }
+                              title="Copy User ID"
+                              aria-label="Copy User ID"
+                              className="rounded-md border border-slate-200 p-1.5 text-slate-500 transition hover:border-green-300 hover:bg-green-50 hover:text-green-600"
+                            >
+                              {copiedUserId === user._id ? (
+                                <Check
+                                  size={14}
+                                  className="text-green-600"
+                                />
+                              ) : (
+                                <Copy size={14} />
+                              )}
+                            </button>
                           </div>
                         </td>
 
@@ -657,7 +711,10 @@ export default function AdminUsersPage() {
                         Math.min(totalPages, page + 1)
                       )
                     }
-                    disabled={safeCurrentPage >= totalPages}
+                    disabled={
+                      safeCurrentPage >= totalPages ||
+                      totalPages === 0
+                    }
                     className="inline-flex h-9 items-center gap-1 rounded-lg border border-slate-200 px-3 text-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     Next

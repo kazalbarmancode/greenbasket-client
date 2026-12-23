@@ -9,14 +9,21 @@ export default async function SpecialOffers() {
   let products: Product[] = [];
 
   try {
-    const response = await getAllProducts({
-      page: 1,
-      limit: 100,
-      sortBy: "newest",
-    });
+ const response = await getAllProducts(
+  {
+    page: 1,
+    limit: 100,
+    sortBy: "newest",
+  },
+  {
+    next: {
+      revalidate: 300,
+    },
+  }
+);
 
     products = response.data.filter(
-      (product) =>
+      (product: Product) =>
         product.discountPrice != null &&
         product.discountPrice > 0 &&
         product.discountPrice < product.price
