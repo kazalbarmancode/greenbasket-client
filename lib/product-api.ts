@@ -1,6 +1,7 @@
 
 import type { FeaturedProductsResponse, Product } from "@/types/product";
 import { apiFetch } from "@/lib/api-fetch";
+import { unstable_rethrow } from "next/navigation";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL;
 
@@ -129,10 +130,6 @@ function buildProductQuery(params: ProductQueryParams = {}) {
   return query.toString();
 }
 
-// ===============================
-// Featured Products (Public)
-// ===============================
-
 export async function getFeaturedProducts(): Promise<Product[]> {
   try {
     const response = await fetch(
@@ -143,18 +140,21 @@ export async function getFeaturedProducts(): Promise<Product[]> {
     );
 
     if (!response.ok) {
-      throw new Error(`Featured API Error: ${response.status}`);
+      throw new Error(
+        `Featured API Error: ${response.status}`
+      );
     }
 
     const result: FeaturedProductsResponse = await response.json();
 
     return result.data ?? [];
   } catch (error) {
+    unstable_rethrow(error);
+
     console.error("Featured Products Error:", error);
     return [];
   }
 }
-
 // ===============================
 // Public: Active Products Only
 // ===============================
