@@ -6,7 +6,6 @@ import {
   MapPin,
   Clock,
   MessageCircle,
-  Send,
   Headphones,
   ArrowRight,
   ShoppingBasket,
@@ -192,113 +191,8 @@ export default function ContactPage() {
               </div>
             </div>
           </div>
-
-          {/* Form */}
-          <div className="p-8 sm:p-10 lg:col-span-3">
-            <div className="mb-8">
-              <h2 className="text-2xl font-extrabold text-slate-900">
-                Send Us a Message
-              </h2>
-
-              <p className="mt-2 text-sm text-slate-500">
-                Fill out the form below and let us know how we can help.
-              </p>
-            </div>
-
-            <form
-              action="mailto:support@greenbasket.com"
-              method="POST"
-              encType="text/plain"
-              className="space-y-5"
-            >
-              <div className="grid gap-5 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="name"
-                    className="mb-2 block text-sm font-semibold text-slate-700"
-                  >
-                    Full Name
-                  </label>
-
-                  <input
-                    id="name"
-                    name="Name"
-                    type="text"
-                    placeholder="Enter your name"
-                    required
-                    className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="email"
-                    className="mb-2 block text-sm font-semibold text-slate-700"
-                  >
-                    Email Address
-                  </label>
-
-                  <input
-                    id="email"
-                    name="Email"
-                    type="email"
-                    placeholder="you@example.com"
-                    required
-                    className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="subject"
-                  className="mb-2 block text-sm font-semibold text-slate-700"
-                >
-                  Subject
-                </label>
-
-                <input
-                  id="subject"
-                  name="Subject"
-                  type="text"
-                  placeholder="What is this regarding?"
-                  required
-                  className="w-full rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="message"
-                  className="mb-2 block text-sm font-semibold text-slate-700"
-                >
-                  Your Message
-                </label>
-
-                <textarea
-                  id="message"
-                  name="Message"
-                  rows={5}
-                  placeholder="Write your message here..."
-                  required
-                  className="w-full resize-none rounded-xl border border-slate-200 px-4 py-3 text-sm outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-6 py-3.5 font-bold text-white transition hover:bg-emerald-700 sm:w-auto"
-              >
-                Send Message
-                <Send size={17} />
-              </button>
-
-              <p className="text-xs leading-5 text-slate-400">
-                This form opens your default email application.
-                A server-connected contact form can be added later.
-              </p>
-            </form>
-          </div>
+ 
+     
         </div>
       </section>
 
